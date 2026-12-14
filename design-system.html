@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design System · Infotainment Accessibility</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="page">
+  <h1>Infotainment Accessibility Design System</h1>
+  <p class="lede">Foundations, components and behavior rules behind the Screen Reader and Voice Select prototype, documented for two brand interfaces on a 1600 × 588 widescreen display. Use the brand switch to compare the Audi and Porsche systems. Every component here is drawn with the same CSS as the prototype.</p>
+
+  <div class="brand-switch" role="group" aria-label="Infotainment brand">
+    <span>Brand</span>
+    <button data-brand="audi" aria-pressed="true">Audi</button>
+    <button data-brand="porsche" aria-pressed="false">Porsche</button>
+  </div>
+
+  <nav class="site-nav" aria-label="Project pages">
+    <a href="index.html" data-keep-brand>Prototype</a>
+    <a href="design-system.html" data-keep-brand aria-current="page">Design system</a>
+  </nav>
+
+  <section class="ds" id="ds"></section>
+</div>
+
+<script src="assets/shared.js"></script>
+<script>
+/* =========================================================
+   DESIGN SYSTEM PAGE
+   ========================================================= */
+function buildDS(){
+  const P_ = BRAND==='porsche';
+  const colors = P_ ? [
+    ['--c-bg','Background','#14172e → #232a68','Navy gradient, brighter to the right'],
+    ['--c-tile','Tile','rgba(255,255,255,.07)','Cards, list rows, header tiles'],
+    ['--c-tile-hi','Tile raised','rgba(255,255,255,.13)','Tutorial buttons'],
+    ['--c-surface-2','Dialog surface','#262a4c','Dialogs'],
+    ['--c-surface-3','Surface 3','#323764','Toasts, banners'],
+    ['--c-text','Text primary','#ffffff','Titles, labels'],
+    ['--c-text-2','Text secondary','#c3c6dc','Subtitles, tutorial body. 9.6:1 on navy'],
+    ['--c-accent','Accent blue','#3d8bfd','Network dot, Voice Select mic'],
+    ['--c-sr-focus','Screen Reader focus','#ffc83d','Focus frame. 10.8:1 on navy'],
+    ['--c-scrim','Scrim','rgba(8,10,25,.72)','Behind dialogs'],
+  ] : [
+    ['--c-bg','Background','#000000','Canvas base'],
+    ['--c-bg-glow','Ambient glow','rgba(110,20,130,.45)','Purple radial gradient at the bottom'],
+    ['--c-surface-2','Surface 2','#1f1f1f','Sidebar top row, dialogs'],
+    ['--c-surface-3','Surface 3','#2c2c2c','Cards, toasts'],
+    ['--c-surface-4','Surface 4','#3a3a3a','Selected rail cell'],
+    ['--c-divider','Divider','#3c3c3c','Header rule'],
+    ['--c-text','Text primary','#ffffff','Titles, labels'],
+    ['--c-text-2','Text secondary','#b3b3b3','Subtitles, body. 9.9:1 on black'],
+    ['--c-accent','Accent magenta','#e6007e','Selection underline'],
+    ['--c-alert','Alert red','#e4002b','Notification alert'],
+    ['--c-vs-badge','Voice Select badge','#e3ecf7','Number speech bubble'],
+    ['--c-sr-focus','Screen Reader focus','#3ecf3e','Green focus frame, as in the car. 10:1 on black'],
+  ];
+  const type = P_ ? [
+    ['Clock · 30/300','Rail clock','30px','14:44'],
+    ['Title · 30/400','Header title, list titles, buttons','var(--t-title)','Text with high contrast'],
+    ['Tile label · 27/400','Home tiles, tutorial body','27px','Navigation'],
+    ['Body · 25/400','Subtitles','var(--t-body)','Improve reading by increasing contrast'],
+    ['Caption · 17/400','Network status','17px','4G'],
+  ] : [
+    ['Display · 30/300','List titles, tutorial body','var(--t-display)','Closed captions'],
+    ['Title · 24/300','Header, grid labels, buttons','var(--t-title)','Accessibility'],
+    ['Body · 22/300','Subtitles, dialog body','var(--t-body)','Enable captions for supported content'],
+    ['Caption · 16/400','Meta text','var(--t-caption)','LTE · 12:45'],
+  ];
+  const space = [['s-1',4],['s-2',8],['s-3',16],['s-4',24],['s-5',32],['s-6',48]];
+  const el = document.getElementById('ds');
+  el.innerHTML = `
+  <h2>${P_?'Porsche':'Audi'} design system</h2>
+  <p class="note">${P_
+    ? 'Navy gradient canvas, translucent rounded tiles, full-color app icons and a narrow rail with the clock. Canvas 1600 × 588 (scaled from 1920 × 720). Rail 135 px · header tiles 83 px · list cards 92 px with 6 px gaps · radius 6 px.'
+    : 'Black canvas with a purple ambient glow, flat list rows with hairline dividers, line icons, a magenta selection underline and a green Screen Reader focus frame. Canvas 1600 × 588 plus a 110 px climate bar. Rail 305 px · header 81 px · list row 86 px.'}
+  Switch brands at the top of the page.</p>
+  <h2>Foundations: color</h2>
+  <p class="note">${P_
+    ? 'A dark, low-glare navy palette for in-vehicle use. Text and focus colors meet WCAG AA contrast (4.5:1 or higher) on the navy canvas. The Screen Reader focus frame is amber so it stands out from the blue canvas and the blue accent.'
+    : 'A dark, low-glare palette for in-vehicle use. Text and focus colors meet WCAG AA contrast (4.5:1 or higher) on the black canvas. The green Screen Reader focus frame is distinct from the magenta selection underline.'}</p>
+  <div class="swatches">${colors.map(([v,n,h,u])=>`<div class="sw"><div class="chip" style="background:var(${v})${h==='#000000'?';box-shadow:inset 0 0 0 1px #333':''}"></div><div class="meta"><b>${n}</b>${h}<br>${v}<br>${u}</div></div>`).join('')}</div>
+
+  <h2>Foundations: typography</h2>
+  <p class="note">Light weight (300), +0.02em tracking, sentence case. Sizes are given on the 1600 × 588 canvas. High contrast text raises the weight to 600 and makes secondary text white.</p>
+  ${type.map(([n,u,s,ex])=>`<div class="type-row"><div class="spec"><b style="color:#eee">${n}</b><br>${u}</div><div style="font-size:${s};font-weight:${n.includes('400')?400:300};letter-spacing:.02em;color:#fff">${ex}</div></div>`).join('')}
+
+  <h2>Foundations: spacing and sizes</h2>
+  <p class="note">8 pt grid. Rail 305 px · header 81 px · list row 86 px · button bar 80 px · rail icon 36 px · grid icon 64 px. Touch targets are at least 48 px.</p>
+  <div class="spacing">${space.map(([n,v])=>`<div style="width:${v}px;height:${v}px"></div><span>${n}<br>${v}px</span>`).map(x=>`<section>${x}</section>`).join('')}</div>
+
+  <h2>Iconography</h2>
+  ${P_ ? `<p class="note">Filled, full-color app icons (blue navigation, red media, green phone and charging) on the navy canvas. System glyphs use the white line set.</p>
+  <div class="icon-set" style="--x:0">${Object.keys(PP).map(k=>`<div style="background:#1a1e42">${pico(k)}${k}</div>`).join('')}<div style="background:#1a1e42">${pico('notif',2)}notifications</div></div>`
+  : `<p class="note">48 × 48 line icons, 2.2 px stroke, round caps and joins, white on black.</p>
+  <div class="icon-set">${Object.keys(P).map(k=>`<div>${ico(k)}${k}</div>`).join('')}</div>`}
+
+  <h2>Components</h2>
+  <p class="note">The same CSS drives the prototype and the samples below.</p>
+  <div class="demo-grid">
+    <div><div class="demo" style="display:flex;gap:28px;align-items:center">${toggle(false)}${toggle(true)}</div><div class="demo-cap">Toggle: off / on · 58 × 28</div></div>
+    <div><div class="demo" style="padding:0 12px"><div class="row" style="border:0"><div class="txt"><div class="t">Screen Reader</div><div class="s">Reads aloud the content on the screen</div></div>${toggle(true)}<span class="chev">${ico('chev')}</span></div></div><div class="demo-cap">List row: switch + submenu · 86 px</div></div>
+    <div><div class="demo" style="padding:0 12px"><div class="row sr-focus" style="border:0;outline-offset:-4px"><div class="txt"><div class="t">Tutorial</div><div class="s">Learn the basic Screen Reader gestures</div></div><span class="chev">${ico('chev')}</span></div></div><div class="demo-cap">Screen Reader focus frame · 3 px, --c-sr-focus</div></div>
+    <div><div class="demo" style="height:120px;padding:0"><div class="bar" style="width:100%;bottom:20px;position:absolute"><button style="font-size:24px">Close</button><button style="font-size:24px">Next</button></div></div><div class="demo-cap">Button bar · 80 px, two equal actions</div></div>
+    <div><div class="demo" style="padding:20px"><div class="dialog" style="width:100%"><div class="d-title">Exit the tutorial?</div><div class="d-body">The Screen Reader stays on.</div><div class="d-bar"><button>Exit</button><button>Continue tutorial</button></div></div></div><div class="demo-cap">Dialog</div></div>
+    <div><div class="demo"><div class="n-card" style="margin:0">${ico('sr')}<div><div class="nt">Screen Reader is on</div><div class="ns">Select to open the Screen Reader settings.</div></div></div></div><div class="demo-cap">Notification card</div></div>
+    <div><div class="demo" style="height:120px"><div class="header" style="position:relative">${'<div class="h-title" style="margin-left:4px;font-size:20px">Page 3 of 7</div>'}<div class="stepper" style="margin-right:0"><i class="done"></i><b class="done"></b><i class="done"></i><b class="done"></b><i class="cur"></i><b></b><i></i><b></b><i></i></div></div></div><div class="demo-cap">Header with tutorial stepper</div></div>
+    ${P_ ? `
+    <div><div class="demo" style="display:flex;justify-content:center"><div class="p-tile" style="width:236px;height:200px">${pico('nav')}<span>Navigation</span></div></div><div class="demo-cap">Home tile · 236 × 200, radius 6, 60 px icon</div></div>
+    <div><div class="demo" style="display:flex;justify-content:center;gap:6px;height:120px;align-items:center"><span class="back" style="width:93px;height:83px;display:flex;align-items:center;justify-content:center;background:var(--c-tile);border-radius:6px">${ico('chevL')}</span><span style="flex:1;height:83px;display:flex;align-items:center;justify-content:center;background:var(--c-tile);border-radius:6px;font-size:26px">Accessibility</span></div><div class="demo-cap">Header: back tile + title tile</div></div>`
+    : `
+    <div><div class="demo" style="display:flex;justify-content:center"><div class="sidebar" style="position:relative;left:0;top:0;height:auto"><div class="sb-top"><span class="sb-btn">${ico('home')}</span><span class="sb-btn active">${ico('apps')}</span></div><div class="sb-grid" style="grid-auto-rows:70px"><span class="sb-btn">${ico('nav')}</span><span class="sb-btn">${ico('radio')}</span></div></div></div><div class="demo-cap">Rail shortcut tiles: selected cell + accent underline</div></div>
+    <div><div class="demo" style="display:flex;justify-content:center"><div class="app" style="width:220px;padding:10px">${ico('nav')}<span style="font-size:22px">Navigation</span></div></div><div class="demo-cap">App tile · 64 px icon + label</div></div>
+    <div style="grid-column:1/-1"><div class="demo" style="height:136px;padding:0;overflow-x:auto;overflow-y:hidden"><div class="climate" style="position:relative;width:1420px;height:120px;padding-left:30px;padding-right:30px">
+      <span class="cl-btn">OFF</span><span class="cl-btn dim">${ico('recirc')}</span>
+      <span class="cl-btn">${ico('seatHeat')}<span class="cl-level"><i class="on"></i><i></i><i></i></span></span>
+      <span class="cl-btn">${ico('seatVent')}<span class="cl-level cool"><i></i><i></i><i></i></span></span>
+      <div class="cl-temp"><span class="arrow dn" style="color:#3d7bff;font-size:40px;width:44px;text-align:center">‹</span><div class="val">75<sup>°F</sup></div><span class="arrow up" style="color:#ff3b3b;font-size:40px;width:44px;text-align:center">›</span></div>
+      <span class="cl-btn">AUTO</span><span class="cl-btn">A/C</span><span class="cl-btn">${ico('fan')}<small>Menu</small></span>
+      <span class="cl-btn dim">${ico('defrost')}<small>MAX</small></span><span class="cl-btn dim">${ico('rearDef')}</span>
+    </div></div><div class="demo-cap">Climate bar · 110 px strip under the infotainment area. White = on, grey = off. Seat levels: red bars for heating, blue for ventilation. Blue ‹ lowers, red › raises the temperature. Not numbered by Voice Select. Scroll sideways to see the full bar.</div></div>`}
+    <div><div class="demo" style="display:flex;justify-content:center;align-items:center;height:132px"><span class="practice ok">${ico('check')} Well done</span></div><div class="demo-cap">Practice button: selected state</div></div>
+    <div><div class="demo vs" style="display:flex;gap:40px;justify-content:center;align-items:center;height:132px"><span class="practice" data-vsn="3">Next</span><span class="sb-btn" data-vsn="12" style="width:60px;height:60px">${ico('radio')}</span></div><div class="demo-cap">Voice Select number badge · 30 px speech bubble, 16/600 black</div></div>
+    <div><div class="demo" style="padding:0 12px"><div class="row" style="border:0"><div class="txt"><div class="t">Default voice assistant</div><div class="s">Group Digital Assistant</div></div><span class="chev">${ico('chev')}</span></div></div><div class="demo-cap">List row: value + submenu</div></div>
+  </div>
+
+  <h2>Screen Reader behavior</h2>
+  <p class="note">
+  • Touch once to focus an item and hear it. Double-tap to select it (click twice in the prototype).<br>
+  • Spoken output: label, role (button, switch, heading, link), state (on/off) and an optional usage hint.<br>
+  • When it is turned on, the Screen Reader reads the whole screen. On each new screen it reads the title and the body text.<br>
+  • The first time it is turned on, it opens an 8-page tutorial: disclaimer with “I agree”, explore by touch, swipe between items, double-tap to activate, two-finger scrolling, context menu, settings, done. Notification permission is requested after the disclaimer.<br>
+  • The context menu (swipe down then right) offers Read from top, Tutorial and Settings.<br>
+  • “Activate Screen Reader” and “Deactivate Screen Reader” work by voice at any time.<br>
+  • Close in the first-time tutorial asks for confirmation. In later tutorials, Close goes straight back to the Screen Reader menu.<br>
+  • The tutorial can only be started while the Screen Reader is on. Otherwise a message asks the user to turn it on.</p>
+
+  <h2>Voice Select behavior</h2>
+  <p class="note">
+  • When Voice Select is on, every item you can select gets a number badge, numbered in reading order within the active layer (screen, dialog or notification center). The microphone in the status bar turns blue.<br>
+  • Commands: “Tap”, “Select”, “Pick” or “Choose” + <i>n</i>, “Activate/Deactivate Voice Select”, an item's name (“Next”, “Close”, “I agree”), “Go back”, “Go home”, “Scroll up/down”, “Show numbers”, “Hide numbers”.<br>
+  • Turning it on requires Group Digital Assistant as the default voice assistant. Otherwise a dialog offers to change it. Switching to another assistant turns Voice Select off.<br>
+  • The first time it is turned on, it opens a 5-page tutorial: disclaimer with “I agree”, then notification permission, then basic navigation on pages 2–5.<br>
+  • The tutorial can only be started while Voice Select is on. Close asks for confirmation in the first-time tutorial only.</p>`;
+}
+
+initBrandSwitch(buildDS);
+buildDS();
+</script>
+</body>
+</html>

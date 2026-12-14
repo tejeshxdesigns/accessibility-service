@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen Reader and Voice Select · Infotainment Accessibility Prototype</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="page">
+  <h1>Screen Reader and Voice Select for In-Vehicle Infotainment</h1>
+  <p class="lede">A clickable prototype of two accessibility features for a 1600 × 588 widescreen infotainment display, built for CVAA accessibility requirements. <b>Screen Reader</b> reads the screen text aloud. <b>Voice Select</b> numbers every item on the screen so you can control it by voice. Turn either one on in the Accessibility menu: the first time, it opens its tutorial. Use the brand switch to see the same flow in the Audi or Porsche interface. Turn your sound on.</p>
+
+  <div class="proto-tools">
+  <div class="brand-switch" role="group" aria-label="Infotainment brand">
+    <span>Brand</span>
+    <button data-brand="audi" aria-pressed="true">Audi</button>
+    <button data-brand="porsche" aria-pressed="false">Porsche</button>
+  </div>
+  <button class="mic-toggle" id="micToggle" aria-pressed="false"><span class="mdot" aria-hidden="true"></span><span class="mlabel">Turn on microphone</span></button>
+  </div>
+
+  <!-- ===================== PROTOTYPE ===================== -->
+  <section class="panel" id="tab-proto">
+    <div class="proto-layout">
+      <div>
+        <div class="stage-wrap" id="wrap"><div class="stage" id="stage" aria-label="Infotainment screen prototype"></div></div>
+        <div class="caption-bar" id="caption" aria-live="polite"><span class="dot"></span><span class="lbl">Screen Reader</span><span id="captionText">Off. Open Accessibility from the app grid to turn it on.</span><span class="ind-actions"><button class="ind-btn" id="srOffBtn" hidden>Turn off Screen Reader</button></span></div>
+        <div class="mic-status"><span class="lbl">Voice</span><span id="micStatus" aria-live="polite">Turn on the microphone and say any label you see, such as “Accessibility”.</span><span class="ind-actions"><button class="ind-btn" id="vsOffBtn" hidden>Turn off Voice Select</button><button class="ind-btn" id="micOffBtn" hidden>Turn off microphone</button></span></div>
+      </div>
+      <div class="cards">
+        <section class="card" aria-labelledby="cardSR">
+          <p class="eyebrow">Try this</p>
+          <h3 id="cardSR">Screen Reader</h3>
+          <ol>
+            <li>Select <b>Accessibility</b> in the app grid.</li>
+            <li>Turn on the <b>Screen Reader</b> switch. The first time, the tutorial opens.</li>
+            <li>Agree to the disclaimer and allow notifications.</li>
+            <li>Open the Screen Reader menu with <b>›</b> to change the speech rate or restart the tutorial.</li>
+          </ol>
+          <h4>With Screen Reader on</h4>
+          <ul>
+            <li><b>Click once</b> on an item to hear it (a frame marks it).</li>
+            <li><b>Click it again</b> or double-click to select it.</li>
+            <li><kbd>→</kbd> <kbd>←</kbd> move to the next or previous item, <kbd>Enter</kbd> selects it.</li>
+            <li><kbd>R</kbd> reads the whole screen, <kbd>M</kbd> opens the Screen Reader menu.</li>
+          </ul>
+        </section>
+        <section class="card" aria-labelledby="cardVA">
+          <p class="eyebrow">Try this</p>
+          <h3 id="cardVA">Voice access</h3>
+          <ol>
+            <li>Turn on the microphone above the screen, then say any label you see, such as <b>“Accessibility”</b>.</li>
+            <li>Say <b>“Activate Voice Select”</b>, or turn on its switch in Accessibility.</li>
+            <li>Set Group Digital Assistant as the default, then follow the tutorial.</li>
+            <li>With Voice Select on, say a number: <b>“Select 3”</b>.</li>
+          </ol>
+          <h4>Type or tap a command</h4>
+          <div class="vs-box">
+            <input id="vsInput" placeholder="Type a label or command, e.g. Accessibility" aria-label="Voice command">
+            <button id="vsMic" title="Turn the microphone on or off" aria-label="Turn the microphone on or off">🎤</button>
+          </div>
+          <div class="chips" id="vsChips">
+            <button>Activate Voice Select</button><button>Activate Screen Reader</button>
+            <button>I agree</button><button>Next</button><button>Close</button><button>Go back</button><button>Go home</button>
+            <button>Scroll down</button><button>Hide numbers</button><button>Show numbers</button>
+          </div>
+          <div id="vsFeedback">Microphone off. Type a label above, or turn on the microphone.</div>
+        </section>
+        <section class="card" aria-labelledby="cardState">
+          <p class="eyebrow">Prototype</p>
+          <h3 id="cardState">Prototype state</h3>
+          <button class="btn" id="resetBtn">Reset the prototype (first-time user)</button>
+          <ul class="state-list" id="stateList"></ul>
+        </section>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="assets/shared.js"></script>
+<script>
+
+/* =========================================================
+   STATE
+   ========================================================= */
+const fresh = () => ({
+  screen:'apps', srOn:false, agreed:{sr:false, vs:false}, notifAsked:{sr:null, vs:null}, notifs:[], notifOpen:false,
+  tut:null, // {feat:'sr'|'vs', mode:'first'|'second', page, from:'a11y'|'sr'|'vs'}
+  dialog:null, hc:false, cc:false, mag:false, voice:false, hints:true, rate:1, practiced:false,
+  assistant:'other', // ★★★ Voice Select needs the brand assistant as default
+  showNums:true,
+  app:'sr', doc:'about', shot:0,
+  clim:{ on:true, auto:true, ac:true, recirc:false, max:false, rear:false, tL:75, tR:73, heatL:1, heatR:0, ventL:0, ventR:0 },
+});
+const FEAT = {
+  sr:{ name:'Screen Reader', menu:'sr', n:8, icon:'sr', notif:{t:'Screen Reader is on', s:'Select to open the Screen Reader settings.'} },
+  vs:{ name:'Voice Select', menu:'vs', n:5, icon:'mic', notif:{t:'Voice Select is on', s:'Say “Select” and a number to choose an item.'} },
+};
+let S = fresh();
+
+const stage = document.getElementById('stage');
+const wrap = document.getElementById('wrap');
+
+/* =========================================================
+   SCREENS
+   ========================================================= */
+const APPS = [
+  ['nav','Navigation'],['radio','Radio'],['sat','Satellite radio'],['phone','Phone'],['project','Smartphone projection'],
+  ['media','Media'],['car','Vehicle'],['store','Store','go:store'],['themes','Themes'],['gear','Settings'],
+  ['drive','Driver assistance'],['a11y','Accessibility','go:a11y'],['legal','Legal notes'],['search','Search'],['roadside','Online roadside assistance'],
+  ['manual',"Online owner's manual"],['bt','Bluetooth phone'],['dkey','Digital key'],
+];
+
+function header(title, backAction, extra=''){
+  return `<div class="header">
+    <button class="back" data-sr data-role="button" aria-label="Back" data-action="${backAction}">${ico(BRAND==='porsche'?'chevL':'back')}</button>
+    <div class="h-title" data-sr data-role="heading">${title}</div>${extra}
+  </div>`;
+}
+function switchRow(key, title, sub, chevAction){
+  const on = S[key];
+  return `<div class="row ${chevAction?'has-chev':''}" data-sr data-role="switch" aria-checked="${on}" aria-label="${title}. ${sub}" data-action="toggle:${key}">
+    <div class="txt"><div class="t">${title}</div><div class="s">${sub}</div></div>
+    ${toggle(on)}
+    ${chevAction?`<button class="chev" data-sr data-role="button" aria-label="${title} settings" data-action="${chevAction}">${ico('chev')}</button>`:''}
+  </div>`;
+}
+function linkRow(title, sub, action){
+  return `<div class="row" data-sr data-role="link" aria-label="${title}${sub?'. '+sub:''}" data-action="${action}">
+    <div class="txt"><div class="t">${title}</div>${sub?`<div class="s">${sub}</div>`:''}</div>
+    <span class="chev">${ico('chev')}</span></div>`;
+}
+
+const RATES = [[.7,'Slow'],[.85,'Relaxed'],[1,'Normal'],[1.25,'Fast'],[1.5,'Very fast']];
+const rateIdx = () => RATES.findIndex(r=>r[0]===S.rate);
+
+const screens = {
+  apps(){
+    if(BRAND==='porsche'){
+      const tiles = [['search','Search','na'],['nav','Navigation','na'],['media','Media','na'],['phone','Phone','na'],['car','Car','na'],
+                     ['charge','Charging','na'],['themes','Themes','na'],['devices','Devices','na'],['a11y','Accessibility','go:a11y'],['notif','Notifications','notif:toggle']];
+      return `<div class="p-head"><button data-sr data-role="button" aria-label="Profile, Driver" data-action="na">Driver <span class="caret"></span></button></div>
+        <div class="p-grid">${tiles.map(([i,l,a])=>`<button class="p-tile" data-sr data-role="button" aria-label="${l}${i==='notif'?', '+S.notifs.length+' new':''}" data-action="${a}">${pico(i, S.notifs.length)}<span>${l}</span></button>`).join('')}</div>
+        <div class="p-dots" aria-hidden="true"><i></i><i class="on"></i><i></i><i></i><i></i></div>`;
+    }
+    return `<div class="grid">${APPS.map(([i,l,a])=>{
+      const art = (i==='a11y') ? `<span class="tile">${ico(i)}</span>` : ico(i);
+      return `<button class="app" data-sr data-role="button" aria-label="${l}" data-action="${a||'na'}">${art}<span>${l}</span></button>`;
+    }).join('')}</div>`;
+  },
+  a11y(){
+    return header('Accessibility','go:apps') + `<div class="list">
+      ${switchRow('cc',...C().cc)}
+      ${switchRow('hc',...C().hc)}
+      ${switchRow('mag',...C().mag)}
+      ${switchRow('srOn',...C().sr,'go:sr')}
+      ${switchRow('voice',...C().voice,'go:vs')}
+      ${linkRow('Legal notices','', 'na')}
+    </div>`;
+  },
+  sr(){
+    const [, rl] = RATES[rateIdx()];
+    return header('Screen Reader','go:a11y') + `<div class="list">
+      ${switchRow('srOn','Screen Reader','Reads aloud the content on the screen')}
+      ${linkRow('Tutorial','Learn the basic Screen Reader gestures','tutorial:sr')}
+      <div class="row" data-sr data-role="text" aria-label="Speech rate, ${rl}">
+        <div class="txt"><div class="t">Speech rate</div><div class="s">How fast the Screen Reader speaks</div></div>
+        <button class="step-btn" data-sr data-role="button" aria-label="Slower" data-action="rate:-1">−</button>
+        <span class="val">${rl}</span>
+        <button class="step-btn" data-sr data-role="button" aria-label="Faster" data-action="rate:1">+</button>
+      </div>
+      ${switchRow('hints','Usage hints','Tells you how to use the focused item')}
+    </div>`;
+  },
+  vs(){
+    return header('Voice Select','go:a11y') + `<div class="list">
+      ${switchRow('voice','Voice Select','Controlling the screen with voice commands')}
+      ${linkRow('Tutorial','Learn the basic Voice Select commands','tutorial:vs')}
+      ${linkRow('Default voice assistant', S.assistant==='brand'?'Group Digital Assistant':'Third-party assistant','assistant:pick')}
+      ${switchRow('showNums','Show numbers','Display a number next to each item you can select')}
+    </div>`;
+  },
+  store(){
+    return header('Store','go:apps') + `<div class="list store-apps">
+      ${['sr','vs'].map(k=>`<div class="row" data-sr data-role="link" aria-label="${STORE[k].name}. Accessibility, installed" data-action="app:${k}">
+        <span class="ico-tile">${ico(STORE[k].icon)}</span>
+        <div class="txt"><div class="t">${STORE[k].name}</div><div class="s">Accessibility · Installed</div></div><span class="chev">${ico('chev')}</span></div>`).join('')}
+    </div>`;
+  },
+  app(){
+    const A = STORE[S.app];
+    const btns = A.uninstall ? [['Uninstall','na'],['Open','open']] : [['Open','open']];
+    return `<div class="app-head">
+        <button class="back" data-sr data-role="button" aria-label="Back" data-action="go:store">${ico(BRAND==='porsche'?'chevL':'back')}</button>
+        <button class="back" data-sr data-role="button" aria-label="Search" data-action="na" style="margin-left:4px">${ico('search')}</button>
+        <span class="h-icon" aria-hidden="true">${ico(A.icon)}</span>
+        <div class="h-title" data-sr data-role="heading">${A.name}</div>
+      </div>
+      <div class="store-list">
+        ${linkRow('About this app', A.about[0]+' · '+A.about[1], 'doc:about')}
+        ${linkRow('What’s new?','', 'doc:news')}
+        ${linkRow('Additional information','', 'doc:info')}
+      </div>
+      <div class="carousel">
+        <button class="arr" data-sr data-role="button" aria-label="Previous screenshot" data-action="shot:-1">${ico('chevL')}</button>
+        <div class="shot" data-sr data-role="text" aria-label="Screenshot ${S.shot+1} of 3">${shot(S.app,S.shot)}<span class="cap">${S.shot+1} / 3</span></div>
+        <button class="arr" data-sr data-role="button" aria-label="Next screenshot" data-action="shot:1">${ico('chev')}</button>
+      </div>
+      <div class="bar" style="grid-template-columns:repeat(${btns.length},1fr)">${btns.map(([l,a])=>`<button data-sr data-role="button" data-action="${a}">${l}</button>`).join('')}</div>`;
+  },
+  about(){
+    const A = STORE[S.app], D = {about:['About this app',A.about], news:['What’s new?',A.news], info:['Additional information',A.info]}[S.doc];
+    return header(D[0],'go:app') + `<div class="about-body">${D[1].map(p=>`<p data-sr data-role="text" data-auto>${p}</p>`).join('')}</div>`;
+  },
+  tutorial(){
+    const {feat,mode,page} = S.tut;
+    const F = FEAT[feat], N = F.n;
+    const T = TUTS[feat][page-1];
+    const title = `${page===1?'Welcome to '+F.name:T.title} (Page ${page} of ${N})`;
+    let steps = '<div class="stepper" aria-hidden="true">';
+    for(let i=1;i<=N;i++){ steps += `${i>1?`<b class="${i<=page?'done':''}"></b>`:''}<i class="${i<page?'done':i===page?'cur':''}"></i>`; }
+    steps += '</div>';
+    const first = (BRAND==='porsche' && T.bodyFirstP) || T.bodyFirst;
+    const paras = (page===1 ? (mode==='first'?first:T.bodySecond) : T.body)
+      .map(p=>`<p data-sr data-role="text" data-auto>${p.replace(/\{AGREE\}/g, C().agree)}</p>`).join('');
+    let left, right;
+    if(page===1){ left=['Close','tut:close']; right= mode==='first' ? [C().agree,'tut:agree'] : ['Next','tut:next']; }
+    else { left=['Previous','tut:prev']; right= page===N ? ['Done','tut:done'] : ['Next','tut:next']; }
+    return header(title,'tut:close',steps) + `
+      <div class="tut-body">${paras}${T.extra?T.extra():''}</div>
+      <div class="tut-art" aria-hidden="true">${ico(T.art)}</div>
+      <div class="bar">
+        <button data-sr data-role="button" data-action="${left[1]}">${left[0]}</button>
+        <button data-sr data-role="button" data-action="${right[1]}">${right[0]}</button>
+      </div>`;
+  },
+};
+
+/* Store entries: text from the in-car app pages */
+const STORE = {
+  sr:{ name:'Screen Reader', icon:'srApp', menu:'sr', uninstall:true,
+    about:['Provider: VWGroup',
+      'Screen Reader is an accessibility service that helps blind and visually impaired users interact with the infotainment system. The contents of the screen are read out loud and you can control screen navigation with gestures.',
+      'After installation this can be enabled in Settings → Accessibility → Screen Reader or by the voice command “Activate Screen Reader”. Once activated, the touch interaction with the screen is changed and you will need to use different gestures to use the system. Use swipe right and swipe left to navigate the elements on the screen and double tap to activate an element. Use two fingers to scroll the screen. More details are described in the initial tutorial, which can also be found in the context menu (swipe down then right).',
+      'Always pay careful attention to the road. Use of the Screen Reader accessibility service may be distracting to the driver, so only use this tool when it is safe to do so.'],
+    news:['Release notes for the latest version of Screen Reader appear here.'],
+    info:['Version, storage size, permissions and supported languages for Screen Reader appear here.'] },
+  vs:{ name:'Voice Select', icon:'voice', menu:'vs', uninstall:false,
+    about:['Provider: VWGroup',
+      'Voice Select is an accessibility service that helps anyone who has difficulty physically manipulating a touch screen. You can use your voice to open apps and navigate the infotainment system hands-free. This app is an extension of the Group Digital Assistant and only works in combination with it.',
+      'After installation, this service can be enabled in Settings → Accessibility → Voice Select or by the voice command “Activate Voice Select”. Once activated, numbers will appear on top of selectable elements. To select an element, say “Tap”, “Select”, “Pick”, or “Choose” followed by the number. More interaction details are described in the initial tutorial.',
+      'Always pay careful attention to the road. Use of the Voice Select accessibility service may be distracting to the driver, so only use this tool when it is safe to do so.'],
+    news:['Release notes for the latest version of Voice Select appear here.'],
+    info:['Version, storage size, permissions and supported languages for Voice Select appear here.'] },
+};
+/* Tiny mock screenshots for the store carousel */
+function shot(app, i){
+  let h = '<i style="left:10px;top:14px;width:36px;height:112px;background:#2a2a2a"></i>';
+  h += [0,1,2,3].map(k=>`<i style="left:58px;top:${20+k*28}px;width:${170-(k%2)*40}px;height:8px;background:#5a5a5a"></i>`).join('');
+  if(app==='sr') h += `<i style="left:52px;top:${12+i*28}px;width:184px;height:22px;background:none;border:2px solid #3ecf3e"></i>`;
+  else h += [0,1,2,3].slice(0,i+2).map(k=>`<i style="left:232px;top:${14+k*28}px;width:13px;height:13px;border-radius:7px 7px 7px 2px;background:#e3ecf7"></i>`).join('');
+  return h;
+}
+const TUTS = {};
+TUTS.sr = [
+  { art:'srApp',
+    bodyFirst:[
+      'Screen Reader is an accessibility service intended for people who have difficulty seeing the screen. When Screen Reader is on, the focused item on the screen is spoken out loud.',
+      '<b>Always pay attention to the road. Use of the Screen Reader accessibility service may be distracting to the driver. Only use this tool when it is safe to do so.</b>',
+      'To accept these terms, swipe right to find the ‘{AGREE}’ button, and double-tap. To close this tutorial, swipe right again to select the ‘Close’ button, and double-tap to select.'],
+    bodySecond:[
+      'Screen Reader is an accessibility service intended for people who have difficulty seeing the screen. When Screen Reader is on, the focused item on the screen is spoken out loud.',
+      'This tutorial shows you the basic gestures. Swipe right to find the ‘Next’ button, and double-tap.'] },
+  { title:'Explore by touch', art:'tap',
+    body:['Touch any item once. Screen Reader reads it aloud and draws a frame around it.','Try it: touch the button below once.'],
+    extra:()=>`<button class="practice" data-sr data-role="button" aria-label="Practice button">Practice button</button>` },
+  { title:'Move between items', art:'swipe',
+    body:['Swipe right to move to the next element on the screen, and swipe left to move to the previous one. Screen Reader reads each element as you move.','In this prototype, use the right and left arrow keys.'] },
+  { title:'Activate an item', art:'tap',
+    body:['Double-tap anywhere on the screen to activate the element in the frame. In this prototype, click it a second time.','Try it: touch the button below, then activate it.'],
+    extra:()=>`<button class="practice ${S.practiced?'ok':''}" data-sr data-role="button" data-action="practice">${S.practiced?ico('check')+' Well done':'Select me'}</button>` },
+  { title:'Scroll with two fingers', art:'scroll',
+    body:['Use two fingers to scroll the screen. In this prototype, use the mouse wheel or trackpad.'],
+    extra:()=>`<div class="mini-list">${Array.from({length:20},(_,i)=>`<div data-sr data-role="text">List item ${i+1}</div>`).join('')}</div>` },
+  { title:'Context menu', art:'apps',
+    body:['Swipe down then right to open the context menu. From there you can read the screen from the top, start this tutorial again or open the Screen Reader settings.','In this prototype, press M.'] },
+  { title:'Screen Reader settings', art:'gear',
+    body:['To change the speech rate or turn usage hints on or off, go to Settings, Accessibility, Screen Reader.','To turn off the Screen Reader, select the Screen Reader switch in the same menu, or say “Deactivate Screen Reader”.'] },
+  { title:'You are all set', art:'check',
+    body:['You have finished the Screen Reader tutorial.','You can start it again at any time from the context menu or the Screen Reader settings.'] },
+];
+TUTS.vs = [
+  { art:'voice',
+    bodyFirst:[
+      'Voice Select allows you to control your Infotainment system using voice commands, for example by saying “Select 1”.',
+      'Always pay careful attention to the road. Using the Voice Select accessibility service may be distracting to the driver. Only use this tool when it is safe to do so.',
+      'To accept these terms, please select ‘{AGREE}’. To close this tutorial, select ‘Close’.'],
+    bodyFirstP:[
+      'With Voice Select you can operate the infotainment system using voice commands. For example, say “Select 1”.',
+      'Using Voice Select can distract the driver, so please pay attention to traffic at all times. Only use this function if you are not endangering yourself or others.',
+      'If you agree to the terms of use, select “Confirm”. To close this tutorial, select “Close”.'],
+    bodySecond:[
+      'Voice Select allows you to control your Infotainment system using voice commands, for example by saying “Select 1”.',
+      'This tutorial shows you the basic commands. Say “Next” to begin.'] },
+  { title:'Numbers on the screen', art:'apps',
+    body:['When Voice Select is on, a number appears next to every item you can select.','To select an item, say “Tap”, “Select”, “Pick” or “Choose” followed by its number. Try it with the button below.'],
+    extra:()=>`<button class="practice ${S.practiced?'ok':''}" data-sr data-role="button" data-action="practice">${S.practiced?ico('check')+' Well done':'Select me'}</button>` },
+  { title:'Basic commands', art:'assist',
+    body:['Say “Go back” to return to the previous screen, or “Go home” to open the app grid.','Say “Scroll down” or “Scroll up” to move through a list.'] },
+  { title:'Show and hide numbers', art:'voice',
+    body:['Say “Hide numbers” to remove the numbers from the screen, and “Show numbers” to bring them back.','You can also say the name of a button, such as “Next” or “Close”.'] },
+  { title:'You are all set', art:'check',
+    body:['You have finished the Voice Select tutorial.','You can start it again at any time from the Voice Select menu.'] },
+];
+
+/* Dialogs (title/body may be functions of state) */
+const fname = () => FEAT[S.tut ? S.tut.feat : 'sr'].name;
+const DIALOGS = {
+  exit:{ title:'Exit the tutorial?', body:()=>`${fname()} stays on. You can start the tutorial again from the ${fname()} menu.`,
+         buttons:[['Exit','dlg:exit'],['Continue tutorial','dlg:close']] },
+  ctx:{ title:'Screen Reader menu', body:'Choose an option.',
+         buttons:[['Read from top','ctx:read'],['Tutorial','tutorial:sr'],['Settings','go:sr'],['Close','dlg:close']] },
+  needSR:{ title:'Screen Reader tutorial', body:'Turn on the Screen Reader to start the tutorial.',
+         buttons:[['OK','dlg:close']] },
+  needVS:{ title:'Voice Select tutorial', body:'Turn on Voice Select to start the tutorial.',
+         buttons:[['OK','dlg:close']] },
+  assistant:{ title:'Change the default voice assistant?', body:'Voice Select works only with Group Digital Assistant. Set Group Digital Assistant as your default voice assistant to turn on Voice Select.',
+         buttons:[['Cancel','dlg:close'],['Set as default','assistant:set']] },
+  notif:{ title:'Allow notifications?', body:()=>`${fname()} would like to send you notifications, for example to let you know when it is on.`,
+         buttons:[["Don't allow",'notif:no'],['Allow','notif:yes']] },
+};
+
+/* =========================================================
+   RENDER
+   ========================================================= */
+function rail(){
+  if(BRAND==='porsche'){
+    const d = new Date(), time = `${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
+    const ic = [['apps','All apps','go:apps'],['nav','Navigation','na'],['media','Media','na'],['phone','Phone','na'],['car','Car','na']];
+    return `<div class="p-rail">
+      <button class="p-time" data-sr data-role="button" aria-label="${time}. Notifications, ${S.notifs.length} new" data-action="notif:toggle">${time}</button>
+      <div class="p-net" aria-hidden="true">4G</div><i class="p-dot" aria-hidden="true"></i>
+      <div class="p-icons">${ic.map(([i,l,a])=>`<button data-sr data-role="button" aria-label="${l}" data-action="${a}">${pico(i)}</button>`).join('')}</div>
+      <div class="p-ind">${S.srOn?`<span title="Screen Reader on">${ico('sr')}</span>`:''}${S.voice?`<span class="mic" title="Voice Select listening">${ico('mic')}</span>`:''}</div>
+    </div>`;
+  }
+  const appsActive = S.screen==='apps';
+  const sb = [['nav','Navigation','na'],['radio','Radio','na'],['phone','Phone','na'],['car','Vehicle','na'],['gear','Settings','na'],['store','Store','go:store']];
+  return `<div class="rail">
+    <button class="bell" data-sr data-role="button" aria-label="Notifications, ${S.notifs.length} new" data-action="notif:toggle">${ico('bell')}${S.notifs.length?'<span class="badge"></span>':''}</button>
+    <div class="pager" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="edge" aria-hidden="true"></div>
+    <nav class="sidebar">
+      <div class="sb-top">
+        <button class="sb-btn" data-sr data-role="button" aria-label="Home" data-action="go:apps">${ico('home')}</button>
+        <button class="sb-btn ${appsActive?'active':''}" data-sr data-role="button" aria-label="All apps" data-action="go:apps">${ico('apps')}</button>
+      </div>
+      <div class="sb-grid">${sb.map(([i,l,a])=>`<button class="sb-btn" data-sr data-role="button" aria-label="${l}" data-action="${a}">${ico(i)}</button>`).join('')}</div>
+    </nav>
+    <div class="rail-foot">
+      <button class="avatar" data-sr data-role="button" aria-label="User profile" data-action="na">${ico('user')}</button>
+      <div class="status">${ico('wifi')}<span class="lte">LTE</span>${ico('shield')}<span class="${S.voice?'sr-ind':''}" ${S.voice?'title="Voice Select listening"':''}>${ico('mic')}</span>${S.srOn?`<span class="sr-ind" title="Screen Reader on">${ico('sr')}</span>`:''}</div>
+    </div>
+  </div>`;
+}
+/* Climate bar (Audi): the always-visible HVAC strip under the infotainment area */
+function climate(){
+  if(BRAND!=='audi') return '';
+  const c = S.clim;
+  const lv = (n, cool) => `<span class="cl-level ${cool?'cool':''}" aria-hidden="true">${[1,2,3].map(k=>`<i class="${k<=n?'on':''}"></i>`).join('')}</span>`;
+  const b = (k, label, inner, cls='') => `<button class="cl-btn ${cls}" data-sr data-role="button" aria-label="${label}" data-action="cl:${k}">${inner}</button>`;
+  const lvl = n => n ? `level ${n}` : 'off';
+  const temp = (side, name) => `<div class="cl-temp">
+      <button class="arrow dn" data-sr data-role="button" aria-label="Lower ${name} temperature" data-action="cl:${side}:-1">‹</button>
+      <div class="val" data-sr data-role="text" aria-label="${name} temperature, ${c[side]} degrees">${c[side]}<sup>°F</sup></div>
+      <button class="arrow up" data-sr data-role="button" aria-label="Raise ${name} temperature" data-action="cl:${side}:1">›</button></div>`;
+  return `<div class="climate ${c.on?'':'is-off'}" role="group" aria-label="Climate controls">
+    ${b('power', `Climate, ${c.on?'on':'off'}`, 'OFF', 'cl-power '+(c.on?'':'active'))}
+    ${b('recirc', `Air recirculation, ${c.recirc?'on':'off'}`, ico('recirc'), c.recirc?'':'dim')}
+    ${b('heatL', `Driver seat heating, ${lvl(c.heatL)}`, ico('seatHeat')+lv(c.heatL))}
+    ${b('ventL', `Driver seat ventilation, ${lvl(c.ventL)}`, ico('seatVent')+lv(c.ventL,true))}
+    ${temp('tL','driver')}
+    ${b('auto', `Automatic climate, ${c.auto?'on':'off'}`, 'AUTO', c.auto?'':'dim')}
+    ${b('ac', `Air conditioning, ${c.ac?'on':'off'}`, 'A/C', c.ac?'':'dim')}
+    ${b('menu', 'Climate menu', ico('fan')+'<small>Menu</small>')}
+    ${b('max', `Maximum defrost, ${c.max?'on':'off'}`, ico('defrost')+'<small>MAX</small>', c.max?'':'dim')}
+    ${b('rear', `Rear window defrost, ${c.rear?'on':'off'}`, ico('rearDef'), c.rear?'':'dim')}
+    ${temp('tR','passenger')}
+    ${b('ventR', `Passenger seat ventilation, ${lvl(c.ventR)}`, ico('seatVent')+lv(c.ventR,true))}
+    ${b('heatR', `Passenger seat heating, ${lvl(c.heatR)}`, ico('seatHeat')+lv(c.heatR))}
+  </div>`;
+}
+function climateAct(k, d){
+  const c = S.clim;
+  if(k==='menu') return toast('The climate menu is not part of this prototype');
+  if(k!=='power') c.on = true;                       // touching a control wakes the climate system
+  if(k==='power') c.on = !c.on;
+  else if(k==='tL' || k==='tR') c[k] = Math.max(60, Math.min(85, c[k] + Number(d)));
+  else if(/^(heat|vent)/.test(k)) c[k] = (c[k] + 1) % 4;
+  else c[k] = !c[k];
+  render();
+  if(S.srOn){
+    const el = stage.querySelector(`[data-action="cl:${k}${d?':'+d:''}"]`);
+    const text = (k==='tL'||k==='tR') ? `${k==='tL'?'Driver':'Passenger'} temperature, ${c[k]} degrees`
+               : stage.querySelector(`[data-action="cl:${k}"]`).getAttribute('aria-label');
+    if(el){ setFocus(el,false); speak([{text, el}]); }
+  }
+}
+function notifPanel(){
+  return `<div class="notif ${S.notifOpen?'open':''}" ${S.notifOpen?'':'aria-hidden="true"'}>
+    <div class="n-head"><span data-sr data-role="heading">Notifications</span>
+      <button class="n-close" data-sr data-role="button" aria-label="Close notifications" data-action="notif:toggle">×</button></div>
+    ${S.notifs.length ? S.notifs.map(n=>`<div class="n-card" data-sr data-role="link" aria-label="${n.t}. ${n.s}" data-action="notif:open:${n.feat}">${ico(FEAT[n.feat].icon)}<div><div class="nt">${n.t}</div><div class="ns">${n.s}</div></div></div>`).join('')
+      : '<div class="n-empty" data-sr data-role="text">No new notifications</div>'}
+  </div>`;
+}
+function dialogHTML(){
+  if(!S.dialog) return '';
+  const d = DIALOGS[S.dialog];
+  return `<div class="scrim"><div class="dialog" role="dialog">
+    <div class="d-title" data-sr data-role="heading" data-auto>${d.title}</div>
+    <div class="d-body" data-sr data-role="text" data-auto>${typeof d.body==='function'?d.body():d.body}</div>
+    <div class="d-bar">${d.buttons.map(([l,a])=>`<button data-sr data-role="button" data-action="${a}">${l}</button>`).join('')}</div>
+  </div></div>`;
+}
+
+function render(){
+  const list = stage.querySelector('.list');
+  const keep = list && stage.dataset.screen===S.screen ? list.scrollTop : 0;
+  stage.innerHTML = rail() + `<main class="content">${screens[S.screen]()}</main>` + climate() + notifPanel() + dialogHTML()
+    + `<div class="banner" id="banner"><span class="b-ico"></span><div><div class="nt"></div><div class="ns"></div></div></div><div class="toast" id="toast"></div>`;
+  stage.dataset.screen = S.screen;
+  stage.classList.toggle('hc', S.hc);
+  const nl = stage.querySelector('.list'); if(nl) nl.scrollTop = keep;
+  focused = null;
+  // Voice Select: number every selectable item in the active layer
+  stage.classList.toggle('vs', S.voice && S.showNums);
+  if(S.voice){
+    const root = S.dialog ? stage.querySelector('.dialog') : S.notifOpen ? stage.querySelector('.notif') : stage;
+    [...root.querySelectorAll('[data-action]')].filter(e=>root!==stage || !(e.closest('.notif') || e.closest('.climate')))
+      .forEach((e,i)=>e.dataset.vsn = i+1);
+  }
+  renderState();
+}
+
+/* =========================================================
+   SCREEN READER ENGINE
+   ========================================================= */
+const synth = window.speechSynthesis;
+let focused = null, queueId = 0, lastSpoke = 0;
+const captionEl = document.getElementById('caption'), captionText = document.getElementById('captionText');
+
+function caption(t){ captionText.textContent = t; }
+function speak(items){ // items: [{text, el}]
+  const id = ++queueId;
+  if(synth) synth.cancel();
+  if(!items.length) return;
+  if(!synth){ caption(items.map(i=>i.text).join(' ')); if(items[0].el) setFocus(items[0].el,false); return; }
+  // small delay works around Chrome dropping utterances right after cancel()
+  setTimeout(()=>{
+    if(id!==queueId) return;
+    items.forEach(({text, el})=>{
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = S.rate; u.lang = 'en-US';
+      u.onstart = ()=>{ if(id!==queueId) return; caption(text); if(el && el.isConnected) setFocus(el,false); };
+      u.onend = ()=>{ lastSpoke = Date.now(); };
+      synth.speak(u);
+    });
+  }, 60);
+  caption(items[0].text);
+}
+function stopSpeech(){ queueId++; if(synth) synth.cancel(); }
+
+function labelOf(el){
+  let t = (el.getAttribute('aria-label') || el.innerText || '').replace(/\s+/g,' ').trim();
+  const r = el.dataset.role;
+  if(r==='switch') t += `, switch, ${el.getAttribute('aria-checked')==='true'?'on':'off'}`;
+  else if(r==='button') t += ', button';
+  else if(r==='heading') t += ', heading';
+  else if(r==='link') t += ', link';
+  if(S.hints && el.dataset.action && r!=='heading') t += r==='switch' ? '. Double-tap to toggle.' : '. Double-tap to activate.';
+  return t;
+}
+function setFocus(el, announce=true){
+  if(focused && focused.isConnected) focused.classList.remove('sr-focus');
+  focused = el;
+  if(!el) return;
+  el.classList.add('sr-focus');
+  el.scrollIntoView({block:'nearest'});
+  if(announce) speak([{text:labelOf(el), el}]);
+}
+function scope(){
+  if(S.dialog) return stage.querySelector('.dialog');
+  if(S.notifOpen) return stage.querySelector('.notif');
+  return stage;
+}
+function focusables(){ return [...scope().querySelectorAll('[data-sr]')].filter(e=>e.offsetParent!==null); }
+function move(dir){
+  const all = focusables(); if(!all.length) return;
+  let i = all.indexOf(focused);
+  i = i<0 ? (dir>0?0:all.length-1) : (i+dir+all.length)%all.length;
+  setFocus(all[i]);
+}
+/* Read the whole screen: title first, then the content, then the rail. */
+function readAll(prefix){
+  const root = scope();
+  let els;
+  if(root===stage){
+    const content = [...stage.querySelectorAll('.content [data-sr]')].filter(e=>!e.closest('.row [data-sr]') || e.dataset.role!=='button' || !e.closest('.row').dataset.action);
+    els = content;
+  } else els = [...root.querySelectorAll('[data-sr]')];
+  els = els.filter(e=>!(e.closest('.mini-list')));
+  const items = els.map(el=>({text:labelOf(el).replace(/\. Double-tap to (toggle|activate)\./,''), el}));
+  if(prefix) items.unshift({text:prefix});
+  speak(items);
+}
+/* On a new screen: read heading + any auto-read text, focus the heading. */
+function announce(prefix){
+  if(!S.srOn) return;
+  const root = scope();
+  let els = [...root.querySelectorAll('[data-auto]')];
+  const h = root.querySelector('[data-role="heading"]');
+  if(h && !els.includes(h)) els.unshift(h);
+  if(!els.length && S.screen==='apps'){ readAll(prefix); return; }
+  const items = els.map(el=>({text: el.dataset.role==='heading' ? el.innerText : el.innerText, el}));
+  if(S.dialog){ const b = root.querySelector('button'); if(b) items.push({text:labelOf(b), el:b}); }
+  if(prefix) items.unshift({text:prefix});
+  speak(items);
+}
+
+/* =========================================================
+   ACTIONS
+   ========================================================= */
+let toastT, bannerT;
+function toast(msg){
+  const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(()=>t.classList.remove('show'), 1800);
+  if(S.srOn) speak([{text:msg}]);
+}
+function banner(t1,t2,icon='sr'){
+  const b = document.getElementById('banner'); b.querySelector('.nt').textContent=t1; b.querySelector('.ns').textContent=t2;
+  b.querySelector('.b-ico').innerHTML = ico(icon);
+  requestAnimationFrame(()=>b.classList.add('show'));
+  clearTimeout(bannerT); bannerT = setTimeout(()=>b.classList.remove('show'), 3200);
+}
+function go(screen, prefix){ S.screen = screen; S.notifOpen=false; S.dialog=null; render(); announce(prefix); }
+function openDialog(name){ S.dialog = name; render(); announce(); }
+function startTutorial(feat, mode, from, prefix){ S.tut = {feat, mode, page:1, from}; S.practiced=false; S.dialog=null; go('tutorial', prefix); }
+
+function act(a, el){
+  const [k, v, w] = a.split(':');
+  switch(k){
+    case 'go': return go(v);
+    case 'cl': return climateAct(v, w);
+    case 'app': S.app = v; S.shot = 0; return go('app');
+    case 'doc': S.doc = v; return go('about');
+    case 'shot': S.shot = (S.shot + Number(v) + 3) % 3; render(); if(S.srOn){ const el = stage.querySelector('.shot'); setFocus(el); } return;
+    case 'open': return go(STORE[S.app].menu);
+    case 'ctx': S.dialog = null; render(); return readAll();
+    case 'na': return toast('Not available in this prototype');
+    case 'toggle':
+      if(v==='srOn') return toggleSR();
+      if(v==='voice') return toggleVS();
+      S[v] = !S[v]; render();
+      if(S.srOn){ const n = stage.querySelector(`[data-action="toggle:${v}"]`); if(n) setFocus(n); }
+      return;
+    case 'rate': {
+      const i = Math.max(0, Math.min(RATES.length-1, rateIdx()+Number(v)));
+      S.rate = RATES[i][0]; render();
+      const b = stage.querySelector(`[data-action="${a}"]`); if(S.srOn){ setFocus(b,false); speak([{text:`Speech rate, ${RATES[i][1]}`, el:b}]); }
+      return;
+    }
+    case 'tutorial':                                                   // ★★ feature must be on
+      if(v==='sr' && !S.srOn) return openDialog('needSR');
+      if(v==='vs' && !S.voice) return openDialog('needVS');
+      return startTutorial(v, S.agreed[v]?'second':'first', v);
+    case 'assistant':
+      if(v==='set'){ S.assistant='brand'; S.dialog=null; return activateVS(); }
+      S.assistant = S.assistant==='brand' ? 'other' : 'brand';
+      if(S.assistant!=='brand' && S.voice){ S.voice=false; render(); return toast('Voice Select turned off. It needs Group Digital Assistant.'); }
+      render(); return announce();
+    case 'tut': return tutAction(v);
+    case 'practice':
+      S.practiced = true; render();
+      if(S.srOn){ const b = stage.querySelector('[data-action="practice"]'); setFocus(b,false); speak([{text:'Well done. You selected the button.', el:b}]); }
+      return;
+    case 'dlg':
+      if(v==='exit'){ S.dialog=null; return go(S.tut.from); }
+      S.dialog=null; render(); return announce();
+    case 'notif': {
+      if(v==='toggle'){ S.notifOpen=!S.notifOpen; render(); return announce(); }
+      if(v==='open'){ S.notifOpen=false; return go(FEAT[w].menu); }
+      const f = S.tut.feat, F = FEAT[f], yes = v==='yes';
+      S.notifAsked[f] = yes; S.dialog=null;
+      if(yes) S.notifs = [{...F.notif, feat:f}, ...S.notifs.filter(n=>n.feat!==f)];
+      S.tut.page = 2; go('tutorial', yes ? 'Notifications allowed.' : undefined);
+      if(yes) banner(F.notif.t, F.notif.s, F.icon);
+      return;
+    }
+  }
+}
+function tutAction(v){
+  const t = S.tut, menu = FEAT[t.feat].menu;
+  if(v==='close') return t.mode==='first' ? openDialog('exit') : go(menu);   // pop-up only for first-time tutorial
+  if(v==='agree'){ S.agreed[t.feat] = true; return S.notifAsked[t.feat]===null ? openDialog('notif') : (t.page=2, go('tutorial')); }
+  if(v==='next'){ t.page++; return go('tutorial'); }
+  if(v==='prev'){ t.page--; return go('tutorial'); }
+  if(v==='done'){ t.mode='second'; return go(menu,'Tutorial complete.'); }
+}
+function toggleVS(){
+  if(S.voice){ S.voice=false; render(); vsFeedback('Voice Select is off.'); return toast('Voice Select off'); }
+  if(S.assistant!=='brand') return openDialog('assistant');                  // ★★★ brand assistant must be default
+  activateVS();
+}
+function activateVS(){
+  S.voice = true; vsFeedback('Listening. Try “Select 3” or “Go back”.');
+  if(!S.agreed.vs) return startTutorial('vs','first', S.screen==='vs'?'vs':'a11y', S.srOn?'Voice Select on.':undefined); // ★ first time → tutorial
+  render(); toast('Voice Select on');
+}
+
+/* =========================================================
+   VOICE SELECT COMMANDS
+   ========================================================= */
+const NUMW = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,to:2,too:2,for:4};
+function vsFeedback(m){ ['vsFeedback','micStatus'].forEach(id=>{ const f=document.getElementById(id); if(f) f.textContent=m; }); }
+
+/* Spoken-label matching: say any visible label and it is clicked */
+const norm = x => (x||'').toLowerCase().replace(/[’‘]/g,"'").replace(/[^a-z0-9'/ ]+/g,' ').replace(/\s+/g,' ').trim();
+const squash = x => x.replace(/[^a-z0-9]/g,'');
+function voiceTargets(){
+  const root = S.dialog ? stage.querySelector('.dialog') : S.notifOpen ? stage.querySelector('.notif') : stage;
+  return [...root.querySelectorAll('[data-action]')].filter(e=>root!==stage || !e.closest('.notif'));
+}
+function namesOf(el){
+  const n = new Set();
+  const t = el.querySelector('.t'); if(t) n.add(norm(t.innerText));
+  const lbl = el.getAttribute('aria-label'); if(lbl){ n.add(norm(lbl.split(',')[0])); n.add(norm(lbl.split('.')[0])); }
+  const txt = (el.innerText||'').split('\n')[0]; if(txt) n.add(norm(txt));
+  n.delete(''); return [...n];
+}
+function findByLabel(t){
+  const pool = voiceTargets(), st = squash(t);
+  if(!st) return null;
+  for(const e of pool) if(namesOf(e).some(n=>n===t || squash(n)===st)) return e;   // exact ("A C" = "A/C")
+  let best=null, score=0;                                                             // close enough: "settings" → "Screen Reader settings"
+  for(const e of pool) for(const n of namesOf(e)){
+    const sn = squash(n); if(sn.length<3) continue;
+    let sc = 0;
+    if(sn.startsWith(st) && st.length>=4) sc = st.length/sn.length;
+    else if(st.includes(sn) && sn.length>=4) sc = .9*sn.length/st.length;
+    else if(sn.includes(st) && st.length>=5) sc = .8*st.length/sn.length;
+    if(sc>score){ score=sc; best=e; }
+  }
+  return score>=.45 ? best : null;
+}
+function labelName(el){ return namesOf(el)[0] || 'item'; }   // .t text, else the aria-label before its state
+
+function voiceCmd(raw){
+  let t = norm(raw).replace(/\s*\/\s*/g,'/');
+  if(!t) return;
+  const heard = `Heard “${raw.trim()}”`;
+  const run = el => { vsFeedback(`${heard} → ${labelName(el)}`); el.classList.add('vs-hit'); setTimeout(()=>act(el.dataset.action, el), 220); };
+  // "Activate …" goes through the voice assistant, so it works even while Voice Select is off
+  if(/^(activate|turn on|start) screen reader$/.test(t)){ vsFeedback(heard); return S.srOn ? toast('Screen Reader is already on') : toggleSR(); }
+  if(/^(deactivate|turn off|stop) screen reader$/.test(t)){ vsFeedback(heard); return S.srOn ? toggleSR() : toast('Screen Reader is already off'); }
+  if(/^(activate|turn on|start) voice select$/.test(t)){ vsFeedback(heard); return S.voice ? toast('Voice Select is already on') : toggleVS(); }
+  if(/^(deactivate|turn off|stop) voice select$/.test(t)){ vsFeedback(heard); return S.voice ? toggleVS() : toast('Voice Select is already off'); }
+  // Numbers: a Voice Select feature
+  const tn = t.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|to|too|for)$/, m=>NUMW[m]);
+  const m = tn.match(/^(?:select|choose|tap|pick|number)?\s*(\d+)$/);
+  if(m){
+    if(!S.voice) return vsFeedback(`${heard}. Numbers appear when Voice Select is on: say “Activate Voice Select”.`);
+    const el = stage.querySelector(`[data-vsn="${m[1]}"]`);
+    return el ? run(el) : vsFeedback(`${heard}. There is no item ${m[1]} on this screen.`);
+  }
+  if(/^(show|hide) numbers$/.test(t)){
+    if(!S.voice) return vsFeedback(`${heard}. Numbers appear when Voice Select is on.`);
+    vsFeedback(heard); S.showNums = t.startsWith('show'); return render();
+  }
+  if(/^(go )?back$/.test(t)){ vsFeedback(heard); if(S.dialog) return act('dlg:close'); if(S.notifOpen) return act('notif:toggle');
+    const b = stage.querySelector('.content .back'); return b ? run(b) : vsFeedback(`${heard}. You are already on the start screen.`); }
+  if(/^(go )?home$/.test(t)){ vsFeedback(heard); if(S.tut && S.screen==='tutorial' && S.tut.mode==='first') return openDialog('exit'); return go('apps'); }
+  if(/^scroll (down|up)$/.test(t)){ vsFeedback(heard); const l = stage.querySelector('.mini-list') || stage.querySelector('.list') || stage.querySelector('.grid') || stage.querySelector('.about-body');
+    if(l) l.scrollBy({top: t.endsWith('down')?260:-260, behavior:'smooth'}); return; }
+  if(/^(i agree|agree|accept|confirm)$/.test(t)){ const a = voiceTargets().find(e=>e.dataset.action==='tut:agree'); if(a) return run(a); }
+  // Labels: "Accessibility", "Screen Reader", "Next", "AUTO" … with optional "click / tap / open / turn on" in front
+  let el = findByLabel(t);
+  const pm = t.match(/^(?:please )?(click|tap|select|press|open|choose|pick|go to|turn on|turn off|switch on|switch off|toggle)\s+(.+)$/);
+  if(!el && pm) el = findByLabel(pm[2]);
+  if(el){
+    const want = pm && /on$/.test(pm[1]) ? 'true' : pm && /off$/.test(pm[1]) ? 'false' : null;
+    if(want && el.dataset.role==='switch' && el.getAttribute('aria-checked')===want) return vsFeedback(`${heard}. ${labelName(el)} is already ${want==='true'?'on':'off'}.`);
+    return run(el);
+  }
+  if(/^(close|exit|cancel)$/.test(t)) return voiceCmd('back');               // no button with that name: use the back arrow
+  vsFeedback(`${heard}. No item with that label on this screen.`);
+}
+function toggleSR(){
+  if(S.srOn){
+    stopSpeech();
+    if(synth){ const u = new SpeechSynthesisUtterance('Screen Reader off'); u.rate=S.rate; synth.speak(u); }
+    S.srOn = false; render(); caption('Off.');
+    captionEl.classList.remove('on');
+    return;
+  }
+  S.srOn = true; captionEl.classList.add('on');
+  if(!S.agreed.sr) return startTutorial('sr','first', S.screen==='sr'?'sr':'a11y', 'Screen Reader on.');   // ★ first activation jumps to tutorial
+  render();
+  readAll('Screen Reader on.');                                                                    // read the screen aloud
+}
+
+/* =========================================================
+   INPUT
+   ========================================================= */
+stage.addEventListener('click', e=>{
+  const el = e.target.closest('[data-sr],[data-action]');
+  if(!el){ return; }
+  if(S.srOn && el.hasAttribute('data-sr') && focused!==el){ e.preventDefault(); setFocus(el); return; }  // first tap: focus + read
+  if(el.dataset.action){ act(el.dataset.action, el); }
+  else if(S.srOn){ setFocus(el); }
+}, true);
+
+document.addEventListener('keydown', e=>{
+  if(document.getElementById('tab-proto').hidden || !S.srOn || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if(e.key==='ArrowRight' || (e.key==='Tab' && !e.shiftKey)){ e.preventDefault(); move(1); }
+  else if(e.key==='ArrowLeft' || (e.key==='Tab' && e.shiftKey)){ e.preventDefault(); move(-1); }
+  else if(e.key==='Enter' || e.key===' '){ e.preventDefault(); if(focused){ const a = focused.dataset.action; if(a) act(a, focused); else setFocus(focused); } }
+  else if(e.key==='r' || e.key==='R'){ readAll(); }
+  else if(e.key==='m' || e.key==='M'){ openDialog('ctx'); }
+});
+
+/* Scale the 1600×588 canvas to fit */
+function fit(){ stage.style.transform = `scale(${wrap.clientWidth/1600})`; }
+new ResizeObserver(fit).observe(wrap);
+
+/* Side panel state */
+/* Turn-off buttons in the indicator bars under the screen: shown only while that feature is on */
+function updateIndicators(){
+  document.getElementById('srOffBtn').hidden = !S.srOn;
+  document.getElementById('vsOffBtn').hidden = !S.voice;
+  document.getElementById('micOffBtn').hidden = !(typeof listening !== 'undefined' && listening);
+}
+document.getElementById('srOffBtn').onclick = ()=>{ if(S.srOn) toggleSR(); updateIndicators(); };
+document.getElementById('vsOffBtn').onclick = ()=>{ if(S.voice) toggleVS(); updateIndicators(); };
+document.getElementById('micOffBtn').onclick = ()=>setMic(false);
+function renderState(){
+  updateIndicators();
+  const n = v => v===null?'Not asked':v?'Allowed':'Not allowed';
+  const rows = [
+    ['Screen Reader', S.srOn?'On':'Off'],
+    ['SR disclaimer', S.agreed.sr?'Accepted':'Not accepted'],
+    ['SR notifications', n(S.notifAsked.sr)],
+    ['Voice Select', S.voice?'On':'Off'],
+    ['VS disclaimer', S.agreed.vs?'Accepted':'Not accepted'],
+    ['VS notifications', n(S.notifAsked.vs)],
+    ['Default assistant', S.assistant==='brand'?'Group Digital Assistant':'Third-party'],
+  ];
+  document.getElementById('stateList').innerHTML = rows.map(([a,b])=>`<li><span>${a}</span><b>${b}</b></li>`).join('');
+}
+document.getElementById('resetBtn').onclick = ()=>{ stopSpeech(); S = fresh(); captionEl.classList.remove('on'); caption('Off. Open Accessibility from the app grid to turn it on.'); vsFeedback('Prototype reset. Say or type any label you see, such as “Accessibility”.'); render(); };
+
+/* Voice Select input: typed, chips, or speech recognition where the browser supports it */
+const vsInput = document.getElementById('vsInput');
+vsInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ voiceCmd(vsInput.value); vsInput.value=''; } });
+document.getElementById('vsChips').addEventListener('click', e=>{ if(e.target.tagName==='BUTTON') voiceCmd(e.target.textContent); });
+/* Microphone: continuous listening; final phrases go to voiceCmd */
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+function updateMicUI(){
+  updateIndicators();
+  const t = document.getElementById('micToggle');
+  t.setAttribute('aria-pressed', listening); t.classList.toggle('on', listening);
+  t.querySelector('.mlabel').textContent = listening ? 'Microphone on' : 'Turn on microphone';
+  document.getElementById('vsMic').classList.toggle('on', listening);
+}
+function setMic(on){
+  if(on && !Rec) return vsFeedback('This browser has no speech input. Use Chrome, Edge or Safari, or type a command in the side panel.');
+  listening = on; updateMicUI();
+  if(on){ startRec(); vsFeedback('Listening. Say any label you see, for example “Accessibility”.'); }
+  else { if(rec){ rec.onend = null; try{ rec.abort(); }catch(_){} rec = null; } vsFeedback('Microphone off.'); }
+}
+function startRec(){
+  rec = new Rec(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e=>{
+    for(let i=e.resultIndex; i<e.results.length; i++){
+      const r = e.results[i], txt = r[0].transcript.trim();
+      if(!txt) continue;
+      if(!r.isFinal){ vsFeedback(`Hearing “${txt}”…`); continue; }
+      // ignore the prototype's own speech (Screen Reader) so it can't click things by itself
+      if((synth && synth.speaking) || Date.now() - lastSpoke < 800){ vsFeedback('Ignored: the prototype was speaking.'); continue; }
+      voiceCmd(txt);
+    }
+  };
+  rec.onerror = e=>{
+    if(e.error==='not-allowed' || e.error==='service-not-allowed'){ listening=false; updateMicUI(); vsFeedback('Microphone access is blocked. Allow it in the browser’s address bar, then turn the microphone on again.'); }
+    else if(e.error==='audio-capture'){ listening=false; updateMicUI(); vsFeedback('No microphone was found.'); }
+  };
+  rec.onend = ()=>{ if(listening){ try{ rec.start(); }catch(_){ setTimeout(()=>{ if(listening) startRec(); }, 300); } } };   // browsers stop after silence: keep going
+  try{ rec.start(); }catch(_){}
+}
+document.getElementById('vsMic').onclick = ()=>setMic(!listening);
+document.getElementById('micToggle').onclick = ()=>setMic(!listening);
+if(!Rec) document.getElementById('micToggle').title = 'Speech input is not available in this browser';
+
+/* Brand switch: swaps layout, tokens and copy; the flow state is kept */
+initBrandSwitch(()=>{ stopSpeech(); render(); if(S.srOn) announce(); });
+
+render();
+</script>
+</body>
+</html>

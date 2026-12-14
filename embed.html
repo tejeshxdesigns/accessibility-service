@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen Reader and Voice Select · Infotainment Accessibility Prototype</title>
+<style>
+/* =========================================================
+   DESIGN TOKENS
+   ========================================================= */
+:root{
+  /* Color */
+  --c-bg:#000000;
+  --c-bg-glow:rgba(110,20,130,.45);     /* purple ambient glow */
+  --c-surface-1:#141414;
+  --c-surface-2:#1f1f1f;
+  --c-surface-3:#2c2c2c;
+  --c-surface-4:#3a3a3a;
+  --c-divider:#3c3c3c;
+  --c-divider-soft:#222222;
+  --c-text:#ffffff;
+  --c-text-2:#b3b3b3;
+  --c-text-3:#7a7a7a;
+  --c-accent:#e6007e;          /* magenta selection underline */
+  --c-alert:#e4002b;           /* notification alert */
+  --c-toggle-on:#6b6b6b;
+  --c-sr-focus:#3ecf3e;        /* screen reader focus frame (green, as in the car) */
+  --c-vs-badge:#e3ecf7;        /* Voice Select number bubble */
+  --c-scrim:rgba(0,0,0,.72);
+  --clim-h:110px;              /* Audi climate bar below the infotainment area */
+
+  /* Type (stage px, 1600×588 canvas) */
+  --font:"Segoe UI","Helvetica Neue",Roboto,Arial,sans-serif;
+  --t-display:30px;   /* list titles, tutorial body */
+  --t-title:24px;     /* header title, grid labels, buttons */
+  --t-body:22px;      /* subtitles */
+  --t-caption:16px;
+  --w-light:300;
+  --w-regular:400;
+  --tracking:.02em;
+
+  /* Spacing (8pt grid) */
+  --s-1:4px; --s-2:8px; --s-3:16px; --s-4:24px; --s-5:32px; --s-6:48px;
+
+  /* Size */
+  --rail-w:305px;
+  --header-h:81px;
+  --row-h:86px;
+  --bar-h:80px;
+  --icon-rail:36px;
+  --icon-grid:64px;
+  --radius-s:3px;
+  --radius-m:8px;
+  --radius-pill:999px;
+
+  /* Motion */
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --dur:180ms;
+}
+
+/* =========================================================
+   WEBSITE SHELL
+   ========================================================= */
+*{box-sizing:border-box}
+html,body{margin:0;background:#0b0b0b;color:#eaeaea;font-family:var(--font)}
+.page{max-width:1480px;margin:0 auto;padding:32px 24px 64px}
+.page h1{font-weight:500;font-size:28px;margin:0 0 6px;letter-spacing:.01em}
+.page .lede{color:#9a9a9a;margin:0 0 24px;font-size:15px;line-height:1.5;max-width:860px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid #262626;margin-bottom:24px}
+.tabs button{background:none;border:0;color:#8a8a8a;font:inherit;font-size:15px;padding:12px 16px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:#fff;border-color:var(--c-accent)}
+.panel[hidden]{display:none}
+
+.proto-layout{display:grid;grid-template-columns:1fr;gap:24px;align-items:start}
+@media (max-width:1100px){.proto-layout{grid-template-columns:1fr}}
+.stage-wrap{position:relative;width:100%;aspect-ratio:1600/698;border-radius:14px;overflow:hidden;box-shadow:0 0 0 10px #1a1a1a,0 0 0 11px #2a2a2a,0 30px 80px rgba(0,0,0,.6)}
+.caption-bar{margin-top:26px;min-height:52px;display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:10px;background:#141414;border:1px solid #232323;font-size:15px;color:#cfcfcf}
+.caption-bar .dot{width:10px;height:10px;border-radius:50%;background:#444;flex:none}
+.caption-bar.on .dot{background:var(--c-sr-focus);box-shadow:0 0 0 4px rgba(62,207,62,.2)}
+.caption-bar .lbl{color:#7d7d7d;flex:none}
+.vs-box{display:flex;gap:6px;margin-bottom:8px}
+.vs-box input{flex:1;min-width:0;background:#0b0b0b;border:1px solid #333;border-radius:8px;color:#fff;padding:9px 10px;font:inherit}
+.vs-box button{background:#1f1f1f;color:#eee;border:1px solid #333;border-radius:8px;padding:0 12px;font:inherit;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.chips button{background:#191919;border:1px solid #2e2e2e;color:#cfcfcf;border-radius:999px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}
+.chips button:hover{background:#262626}
+#vsFeedback{font-size:13px;color:#8fc9f7;min-height:20px;margin-bottom:18px}
+.state-list{list-style:none;padding:0!important}
+.state-list li{display:flex;justify-content:space-between;border-bottom:1px solid #1f1f1f;padding:6px 0}
+.state-list b{color:#fff;font-weight:500}
+
+/* =========================================================
+   STAGE (1600 × 588 infotainment canvas)
+   ========================================================= */
+.stage{position:absolute;left:0;top:0;width:1600px;height:calc(588px + var(--clim-h));transform-origin:0 0;overflow:hidden;
+  background:radial-gradient(ellipse 70% 60% at 62% 100%,var(--c-bg-glow),transparent 70%),var(--c-bg);
+  color:var(--c-text);font-family:var(--font);font-weight:var(--w-light);letter-spacing:var(--tracking);user-select:none}
+.stage button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;letter-spacing:inherit}
+.stage svg{display:block}
+.ico{stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* Rail */
+.rail{position:absolute;left:0;top:0;width:var(--rail-w);height:588px}
+.bell{position:absolute;left:39px;top:22px;width:40px;height:40px}
+.bell .badge{position:absolute;right:2px;top:0;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:12px solid var(--c-alert,#e4002b)}
+.pager{position:absolute;left:153px;top:43px;display:flex;gap:7px}
+.pager i{width:12px;height:12px;border-radius:3px;background:#555}
+.pager i:first-child{background:#fff}.pager i:nth-child(2){background:#9a9a9a}.pager i:nth-child(4){background:#3b3b3b}
+.edge{position:absolute;left:8px;top:232px;width:2px;height:124px;background:#5a5a5a}
+.edge::after{content:"";position:absolute;left:-1px;top:56px;border-left:5px solid #9a9a9a;border-top:5px solid transparent;border-bottom:5px solid transparent}
+.sidebar{position:absolute;left:102px;top:104px;width:170px;height:341px;border:1px solid #1d1d1d;background:#070707}
+.sb-top{display:grid;grid-template-columns:1fr 1fr;height:84px;background:var(--c-surface-2);border-bottom:2px solid var(--c-accent)}
+.sb-grid{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:85px}
+.sb-btn{display:flex;align-items:center;justify-content:center;color:#fff}
+.sb-btn svg{width:var(--icon-rail);height:var(--icon-rail)}
+.sb-btn.active{background:var(--c-surface-4)}
+.rail-foot{position:absolute;left:33px;top:518px;display:flex;align-items:center;gap:14px}
+.avatar{width:50px;height:50px;border-radius:50%;background:#2e3a44;display:flex;align-items:center;justify-content:center}
+.avatar svg{width:36px;height:36px}
+.status{display:flex;align-items:center;gap:12px;margin-left:12px;color:#ddd}
+.status svg{width:26px;height:26px}
+.status .lte{font-size:12px;font-weight:400}
+.status .sr-ind{color:var(--c-sr-focus)}
+
+/* Content */
+.content{position:absolute;left:var(--rail-w);top:0;right:0;bottom:var(--clim-h)}
+.header{position:absolute;left:0;right:0;top:0;height:var(--header-h);display:flex;align-items:center}
+.header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,var(--c-divider) 0 80px,transparent 80px 86px,var(--c-divider) 86px)}
+.back{width:56px;height:48px;margin-left:16px;display:flex;align-items:center;justify-content:center}
+.back svg{width:40px;height:32px}
+.h-title{font-size:var(--t-title);margin-left:32px;font-weight:var(--w-light)}
+.stepper{margin-left:auto;margin-right:40px;display:flex;align-items:center}
+.stepper i{width:14px;height:14px;border-radius:50%;border:2px solid #8a8a8a;background:transparent}
+.stepper i.done{background:#fff;border-color:#fff}
+.stepper i.cur{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.18)}
+.stepper b{width:44px;height:2px;background:#5a5a5a}
+.stepper b.done{background:#fff}
+
+/* List */
+.list{position:absolute;left:0;right:0;top:calc(var(--header-h) + 4px);bottom:0;overflow-y:auto;padding:0 18px 0 20px;scrollbar-width:none}
+.list::-webkit-scrollbar{display:none}
+.row{display:flex;align-items:center;min-height:var(--row-h);border-bottom:1px solid var(--c-divider-soft);padding:8px 12px 8px 12px;gap:24px;cursor:pointer;border-radius:2px}
+.row .txt{flex:1;min-width:0}
+.row .t{font-size:var(--t-display);line-height:1.15}
+.row .s{font-size:var(--t-body);color:var(--c-text-2);margin-top:4px}
+.row .chev{width:56px;height:56px;display:flex;align-items:center;justify-content:center}
+.row .chev svg{width:34px;height:34px}
+.row .val{font-size:var(--t-body);color:var(--c-text-2);min-width:90px;text-align:center}
+.step-btn{width:52px;height:52px;border:2px solid #777;border-radius:50%;font-size:28px!important;line-height:1;display:flex;align-items:center;justify-content:center}
+
+/* Toggle */
+.toggle{width:58px;height:28px;border:2px solid #fff;border-radius:var(--radius-pill);position:relative;flex:none;transition:background var(--dur) var(--ease)}
+.toggle::after{content:"";position:absolute;top:2px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left var(--dur) var(--ease)}
+.toggle.on{background:var(--c-toggle-on);border-color:#9a9a9a}
+.toggle.on::after{left:31px}
+
+/* App grid */
+.grid{position:absolute;inset:0 18px 0 10px;display:grid;grid-template-columns:repeat(5,1fr);grid-auto-rows:186px;overflow-y:auto;scrollbar-width:none;padding-top:8px}
+.grid::-webkit-scrollbar{display:none}
+.app{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;border-radius:var(--radius-m)}
+.app svg{width:var(--icon-grid);height:var(--icon-grid)}
+.app span{font-size:var(--t-title);text-align:center;line-height:1.2;max-width:230px}
+.app .tile{width:62px;height:62px;border-radius:10px;background:#1b1b1b;display:flex;align-items:center;justify-content:center}
+.app .tile svg{width:46px;height:46px}
+
+/* Tutorial */
+.tut-body{position:absolute;left:12px;top:100px;width:960px}
+.tut-body p{font-size:var(--t-display);line-height:1.38;margin:0 0 24px;font-weight:var(--w-light)}
+.tut-art{position:absolute;right:120px;top:200px;width:200px;height:200px;color:#fff}
+.tut-art svg{width:100%;height:100%}
+.practice,.stage .practice{display:inline-flex;align-items:center;gap:16px;margin-top:4px;padding:14px 28px;border:2px solid #777;border-radius:var(--radius-s);font-size:var(--t-title);white-space:nowrap}
+.practice svg{width:30px;height:30px}
+.practice.ok,.stage .practice.ok{border-color:#fff;background:var(--c-surface-3)}
+.mini-list{width:460px;height:200px;overflow-y:auto;border:1px solid #333;scrollbar-width:thin;scrollbar-color:#666 transparent}
+.mini-list div{padding:12px 18px;border-bottom:1px solid #222;font-size:var(--t-body)}
+
+/* Button bar */
+.bar{position:absolute;left:0;bottom:4px;width:860px;height:var(--bar-h);display:grid;grid-template-columns:1fr 1fr;background:rgba(58,58,58,.55)}
+.bar button{font-size:var(--t-title)!important;display:flex;align-items:center;justify-content:center}
+.bar button:active{background:rgba(255,255,255,.08)}
+.bar button+button{border-left:1px solid rgba(255,255,255,.06)}
+
+/* Dialog */
+.scrim{position:absolute;inset:0;background:var(--c-scrim);display:flex;align-items:center;justify-content:center;padding-left:var(--rail-w)}
+.dialog{width:760px;background:var(--c-surface-2);border:1px solid #333;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.dialog .d-title{font-size:var(--t-title);padding:26px 32px 8px;font-weight:var(--w-regular)}
+.dialog .d-body{font-size:var(--t-body);color:var(--c-text-2);padding:0 32px 28px;line-height:1.4}
+.dialog .d-bar{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border-top:1px solid #383838;height:72px}
+.dialog .d-bar button{font-size:var(--t-title)!important}
+.dialog .d-bar button+button{border-left:1px solid #383838}
+
+/* Notification center */
+.notif{position:absolute;left:0;top:0;bottom:var(--clim-h);width:620px;background:rgba(18,18,18,.97);border-right:1px solid #2a2a2a;padding:24px 28px;transform:translateX(-100%);transition:transform 240ms var(--ease)}
+.notif.open{transform:none}
+.notif .n-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.notif .n-head span{font-size:var(--t-title)}
+.notif .n-close{width:44px;height:44px;font-size:30px!important}
+.n-card{background:var(--c-surface-3);padding:16px 20px;margin-bottom:12px;display:flex;gap:16px;align-items:flex-start}
+.n-card svg{width:34px;height:34px;flex:none;color:var(--c-sr-focus)}
+.n-card .nt{font-size:var(--t-body);font-weight:var(--w-regular)}
+.n-card .ns{font-size:18px;color:var(--c-text-2);margin-top:4px}
+.n-empty{font-size:var(--t-body);color:var(--c-text-3)}
+
+/* Banner + toast */
+.banner{position:absolute;left:330px;top:14px;width:640px;background:var(--c-surface-3);padding:14px 20px;display:flex;gap:16px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.5);transform:translateY(-140%);opacity:0;transition:transform 260ms var(--ease),opacity 260ms;pointer-events:none}
+.banner.show{transform:none;opacity:1}
+.banner svg{width:30px;height:30px;color:var(--c-sr-focus)}
+.banner .nt{font-size:20px;font-weight:var(--w-regular)}.banner .ns{font-size:17px;color:var(--c-text-2)}
+.toast{position:absolute;left:calc(var(--rail-w) + 330px);bottom:calc(110px + var(--clim-h));background:#2b2b2b;padding:14px 24px;font-size:20px;opacity:0;transition:opacity var(--dur);pointer-events:none}
+.toast.show{opacity:1}
+
+/* Screen reader focus frame */
+.sr-focus{outline:3px solid var(--c-sr-focus)!important;outline-offset:2px;border-radius:4px}
+.row.sr-focus,.bar button.sr-focus,.d-bar button.sr-focus{outline-offset:-4px}
+
+/* Voice Select number badges */
+.vs [data-vsn]{position:relative}
+.vs .bell[data-vsn]{position:absolute}
+.vs [data-vsn]::after{content:attr(data-vsn);position:absolute;right:-10px;top:-12px;min-width:30px;height:30px;padding:0 7px;border-radius:15px 15px 15px 3px;
+  background:var(--c-vs-badge);color:#000;font:600 16px/30px var(--font);letter-spacing:0;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.6);pointer-events:none;z-index:2}
+.vs .row[data-vsn]::after{top:6px;right:4px}
+.vs .row .chev[data-vsn]::after{top:-4px;right:-6px}
+.vs .row.has-chev[data-vsn]::after{right:92px}
+.vs .app[data-vsn]::after{top:8px;right:22px}
+.vs .sb-btn[data-vsn]::after{top:4px;right:2px}
+.vs .bar [data-vsn]::after,.vs .d-bar [data-vsn]::after{top:-12px;right:14px}
+.vs-hit{background:rgba(255,255,255,.14)!important;transition:background 120ms}
+
+/* High contrast text */
+.stage.hc .row .s,.stage.hc .dialog .d-body,.stage.hc .n-card .ns{color:#fff}
+.stage.hc .row .t,.stage.hc .h-title,.stage.hc .app span,.stage.hc .tut-body p{font-weight:600}
+
+/* =========================================================
+   DESIGN SYSTEM PAGE
+   ========================================================= */
+.ds h2{font-size:20px;font-weight:500;margin:36px 0 6px}
+.ds h2:first-child{margin-top:0}
+.ds .note{color:#8a8a8a;font-size:14px;margin:0 0 16px;max-width:820px;line-height:1.5}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.sw{border:1px solid #262626;border-radius:10px;overflow:hidden;background:#111}
+.sw .chip{height:72px}
+.sw .meta{padding:10px 12px;font-size:12px;color:#9a9a9a;line-height:1.5}
+.sw .meta b{display:block;color:#eee;font-size:13px;font-weight:500}
+.type-row{display:grid;grid-template-columns:180px 1fr;align-items:baseline;border-bottom:1px solid #1e1e1e;padding:14px 0;gap:16px}
+.type-row .spec{font-size:12px;color:#8a8a8a;line-height:1.5}
+.demo{background:#000;border:1px solid #232323;border-radius:12px;padding:24px;position:relative;overflow:hidden;font-family:var(--font);font-weight:300;letter-spacing:var(--tracking);color:#fff}
+.demo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.demo-cap{font-size:12px;color:#8a8a8a;margin-top:10px;font-family:var(--font);letter-spacing:0;font-weight:400}
+.demo .row{cursor:default}
+.demo button{font:inherit;color:inherit;background:none;border:0;letter-spacing:inherit}
+.spacing{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}
+.spacing div{background:var(--c-accent);opacity:.8}
+.spacing span{display:block;font-size:12px;color:#8a8a8a;margin-top:6px}
+.icon-set{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.icon-set div{background:#000;border:1px solid #1f1f1f;border-radius:10px;padding:14px 6px;text-align:center;font-size:11px;color:#8a8a8a}
+.icon-set svg{width:40px;height:40px;margin:0 auto 8px;color:#fff;display:block}
+
+/* Brand switch (website shell) */
+.brand-switch{display:inline-flex;align-items:center;gap:4px;background:#151515;border:1px solid #2a2a2a;border-radius:999px;padding:4px;margin-bottom:20px}
+.brand-switch span{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#7d7d7d;padding:0 10px 0 12px}
+.brand-switch button{background:none;border:0;color:#9a9a9a;font:inherit;font-size:14px;padding:8px 18px;border-radius:999px;cursor:pointer}
+.brand-switch button[aria-pressed="true"]{background:#fff;color:#000}
+
+/* =========================================================
+   PORSCHE THEME  (body.porsche)
+   ========================================================= */
+.porsche{
+  --c-bg:#14172e; --c-surface-2:#262a4c; --c-surface-3:#323764; --c-surface-4:#3d4373;
+  --c-divider:rgba(255,255,255,.14); --c-divider-soft:transparent;
+  --c-text:#ffffff; --c-text-2:#c3c6dc; --c-text-3:#8a8fb0;
+  --c-accent:#3d8bfd; --c-toggle-on:#ffffff; --c-sr-focus:#ffc83d; --c-vs-badge:#ffffff; --c-scrim:rgba(8,10,25,.72);
+  --c-tile:rgba(255,255,255,.07); --c-tile-hi:rgba(255,255,255,.13);
+  --font:Roboto,"Segoe UI","Helvetica Neue",Arial,sans-serif; --w-light:400; --tracking:.01em;
+  --t-display:30px; --t-title:30px; --t-body:25px;
+  --clim-h:0px; --rail-w:135px; --header-h:93px; --row-h:92px; --bar-h:88px; --radius-m:6px;
+}
+.porsche .stage{background:radial-gradient(ellipse 60% 90% at 95% 60%,rgba(70,90,200,.35),transparent 70%),linear-gradient(100deg,#0c0e20 0%,#161a3a 45%,#232a68 100%)}
+/* Rail */
+.p-rail{position:absolute;left:0;top:0;width:var(--rail-w);height:100%}
+.p-time{position:absolute;left:24px;top:16px;font-size:30px!important;font-weight:300}
+.p-net{position:absolute;left:0;width:125px;top:66px;text-align:center;font-size:17px}
+.p-dot{position:absolute;left:60px;top:98px;width:6px;height:6px;border-radius:50%;background:#3d8bfd}
+.p-icons{position:absolute;left:0;top:117px;width:125px;display:grid;grid-auto-rows:89px}
+.p-icons button{display:flex;align-items:center;justify-content:center}
+.p-icons svg{width:40px;height:40px}
+.p-ind{position:absolute;left:0;width:125px;bottom:14px;display:flex;justify-content:center;gap:8px;color:var(--c-sr-focus)}
+.p-ind svg{width:24px;height:24px}
+.p-ind .mic{color:#3d8bfd}
+/* Header: back tile + title tile */
+.porsche .header{top:10px;height:83px;gap:6px;padding-right:10px}
+.porsche .header::after{display:none}
+.porsche .back{margin:0;width:93px;height:83px;background:var(--c-tile);border-radius:6px}
+.porsche .back svg{width:34px;height:34px}
+.porsche .h-title{flex:1;align-self:stretch;margin:0;background:var(--c-tile);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:var(--t-title)}
+.porsche .stepper{display:none}
+/* List rows as cards */
+.porsche .list{top:calc(var(--header-h) + 6px);padding:0 10px 0 0}
+.porsche .row{background:var(--c-tile);border:0;border-radius:6px;margin-bottom:6px;padding:8px 22px}
+.porsche .row .s{margin-top:2px}
+.porsche .row .chev{position:relative}
+.porsche .row .toggle + .chev{margin-left:8px}
+.porsche .row .toggle + .chev::before{content:"";position:absolute;left:-14px;top:16px;width:1px;height:24px;background:rgba(255,255,255,.3)}
+.porsche .row .chev svg{width:30px;height:30px}
+.porsche .step-btn{border-color:rgba(255,255,255,.5)}
+/* Toggle */
+.porsche .toggle{width:62px;height:35px;border:3.5px solid #fff;background:#15182f}
+.porsche .toggle::after{top:3.5px;left:4px;width:21px;height:21px}
+.porsche .toggle.on{background:#fff;border-color:#fff}
+.porsche .toggle.on::after{left:30px;background:#15182f}
+/* Home grid */
+.p-head{position:absolute;left:0;right:0;top:20px;display:flex;justify-content:center}
+.p-head button{font-size:34px!important;display:flex;align-items:center;gap:16px}
+.p-head .caret{width:0;height:0;border-left:10px solid transparent;border-right:10px solid transparent;border-top:11px solid #fff}
+.p-grid{position:absolute;left:97px;top:103px;display:grid;grid-template-columns:repeat(5,236px);grid-auto-rows:200px;gap:21px}
+.p-tile{background:var(--c-tile)!important;border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.p-tile svg{width:60px;height:60px}
+.p-tile span{font-size:27px;color:#dcdeea}
+.p-dots{position:absolute;left:0;right:0;bottom:22px;display:flex;justify-content:center;gap:20px}
+.p-dots i{width:27px;height:5px;border-radius:3px;background:rgba(255,255,255,.25)}
+.p-dots i.on{background:#fff}
+/* Tutorial */
+.porsche .tut-body{left:8px;top:120px;width:1010px}
+.porsche .tut-body p{font-size:27px;line-height:1.45;color:var(--c-text-2);margin:0 0 22px}
+.porsche .tut-art{right:160px;top:255px;width:80px;height:80px}
+.porsche .practice,.porsche .stage .practice{border-radius:6px;border-color:rgba(255,255,255,.4);background:var(--c-tile)}
+.porsche .mini-list{border-color:rgba(255,255,255,.15);border-radius:6px}
+.porsche .mini-list div{border-color:rgba(255,255,255,.08)}
+.porsche .bar{left:8px;bottom:8px;width:963px;background:none;gap:20px}
+.porsche .bar button{background:var(--c-tile-hi)!important;border-radius:6px}
+.porsche .bar button+button{border:0}
+/* Dialog, notifications */
+.porsche .dialog{background:#262a4c;border:0;border-radius:10px;overflow:hidden}
+.porsche .d-bar{border-top-color:rgba(255,255,255,.12)}
+.porsche .d-bar button+button{border-left-color:rgba(255,255,255,.12)}
+.porsche .notif{background:rgba(20,23,48,.97);border-right-color:rgba(255,255,255,.1)}
+.porsche .n-card{background:var(--c-tile);border-radius:6px}
+.porsche .banner{left:420px;background:#30356a;border-radius:8px}
+.porsche .toast{background:#30356a;border-radius:8px}
+/* Voice Select badge: speech-bubble shape */
+.porsche .vs [data-vsn]::after{min-width:36px;height:36px;line-height:32px;border:2px solid #111;border-radius:18px 18px 18px 3px;box-shadow:none;font-size:18px;top:-16px;right:-14px}
+.porsche .vs .row[data-vsn]::after{top:8px;right:8px}
+.porsche .vs .row.has-chev[data-vsn]::after{right:96px}
+.porsche .vs .p-tile[data-vsn]::after{top:10px;right:12px}
+.porsche .vs .p-icons [data-vsn]::after{top:10px;right:30px}
+.porsche .vs .bar [data-vsn]::after{top:-14px;right:10px}
+/* Design-system demos */
+.porsche .demo{background:linear-gradient(100deg,#0c0e20,#1b2050 60%,#262d6e);border-color:#2a2f55}
+
+/* Site navigation between the prototype and the design system */
+.site-nav{display:flex;gap:4px;border-bottom:1px solid #262626;margin-bottom:24px}
+.site-nav a{color:#8a8a8a;text-decoration:none;font-size:15px;padding:12px 16px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.site-nav a:hover{color:#ddd}
+.site-nav a[aria-current="page"]{color:#fff;border-color:var(--c-accent)}
+.page-top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap}
+
+/* Store: app details and About this app */
+.app-head{position:absolute;left:0;right:0;top:0;height:var(--header-h);display:flex;align-items:center}
+.app-head .h-icon{width:40px;height:40px;background:#fff;color:#000;margin-left:26px;display:flex;align-items:center;justify-content:center}
+.app-head .h-icon svg{width:30px;height:30px}
+.app-head .h-title{margin-left:22px}
+.store-list{position:absolute;left:20px;top:calc(var(--header-h) + 4px);width:850px}
+.store-list .row .s{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:20px}
+.store-list .row .t{font-size:28px}
+.carousel{position:absolute;right:40px;top:200px;display:flex;align-items:center;gap:10px}
+.carousel .arr{width:52px;height:80px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center}
+.carousel .arr svg{width:28px;height:28px}
+.shot{width:250px;height:150px;border:2px solid #777;background:#0d0d0d;position:relative;overflow:hidden}
+.shot i{position:absolute;display:block;background:#555}
+.shot .cap{position:absolute;left:0;right:0;bottom:-26px;text-align:center;font-size:14px;color:var(--c-text-2)}
+.about-body{position:absolute;left:20px;right:40px;top:calc(var(--header-h) + 14px);bottom:10px;overflow-y:auto}
+.about-body p{font-size:24px;line-height:1.38;margin:0 0 18px}
+.store-apps .row .ico-tile{width:56px;height:56px;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;flex:none}
+.store-apps .row .ico-tile svg{width:40px;height:40px}
+.porsche .app-head{top:10px;height:83px}
+.porsche .carousel .arr{border-radius:6px}
+
+/* Climate bar (Audi) */
+.porsche .stage-wrap{aspect-ratio:1600/588}
+.climate{position:absolute;left:0;right:0;bottom:0;height:var(--clim-h);background:#000;display:flex;align-items:center;justify-content:space-between;padding:6px 40px 0 190px}
+.climate::before{content:"";position:absolute;left:190px;right:30px;top:0;height:2px;background:rgba(255,255,255,.55)}
+.climate .cl-btn{height:84px;min-width:64px;padding:0 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:22px;font-weight:600;letter-spacing:.02em;position:relative;color:#fff;border-radius:6px}
+.climate .cl-btn svg{width:40px;height:40px}
+.climate .cl-btn small{font-size:13px;font-weight:500;letter-spacing:.02em}
+.climate .cl-btn.dim{color:#7d7d7d}
+.climate .cl-power.active{background:rgba(255,255,255,.14)}
+.cl-level{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);display:flex;gap:3px}
+.cl-level i{width:9px;height:4px;border-radius:1px;background:#2c2c2c}
+.cl-level i.on{background:#e4002b}
+.cl-level.cool i.on{background:#3d7bff}
+.cl-temp{display:flex;align-items:center}
+.climate .cl-temp .arrow{width:44px;height:80px;font-size:40px;font-weight:300;display:flex;align-items:center;justify-content:center}
+.climate .cl-temp .arrow.dn{color:#3d7bff}
+.climate .cl-temp .arrow.up{color:#ff3b3b}
+.cl-temp .val{font-size:48px;font-weight:300;min-width:118px;text-align:center;letter-spacing:.04em}
+.cl-temp .val sup{font-size:16px;font-weight:500;vertical-align:28px;margin-left:2px}
+.climate.is-off .cl-btn:not(.cl-power),.climate.is-off .cl-temp{opacity:.3}
+.demo .climate::before{left:20px;right:20px}
+
+/* Microphone (website shell) */
+.proto-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:20px}
+.proto-tools .brand-switch{margin-bottom:0}
+.mic-toggle{display:inline-flex;align-items:center;gap:10px;background:#151515;border:1px solid #2a2a2a;border-radius:999px;padding:12px 18px;color:#ddd;font:inherit;font-size:14px;cursor:pointer}
+.mic-toggle:hover{background:#1d1d1d}
+.mic-toggle .mdot{width:10px;height:10px;border-radius:50%;background:#555}
+.mic-toggle.on{border-color:#7a1b1b;background:#1e1010;color:#fff}
+.mic-toggle.on .mdot{background:#ff3b3b;animation:micpulse 1.2s ease-in-out infinite}
+@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,59,59,.5)}50%{box-shadow:0 0 0 6px rgba(255,59,59,0)}}
+@media (prefers-reduced-motion:reduce){.mic-toggle.on .mdot{animation:none}}
+.mic-status{margin-top:10px;display:flex;gap:12px;align-items:center;padding:12px 16px;border-radius:10px;background:#141414;border:1px solid #232323;font-size:15px;color:#cfcfcf;min-height:48px}
+.mic-status .lbl{color:#7d7d7d;flex:none}
+.vs-box button.on{background:#3a1414;border-color:#7a1b1b}
+
+/* Cards below the prototype */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+@media (max-width:1100px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.cards .card:last-child{grid-column:1/-1}}
+@media (max-width:700px){.cards{grid-template-columns:1fr}}
+.card{background:#121212;border:1px solid #232323;border-radius:12px;padding:22px;font-size:14px;line-height:1.55;color:#bdbdbd}
+.card .eyebrow{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#7d7d7d;font-weight:600}
+.card h3{margin:0 0 14px;font-size:20px;font-weight:600;color:#fff}
+.card h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#8a8a8a;font-weight:600}
+.card ol,.card ul{margin:0 0 18px;padding-left:18px}
+.card li{margin:4px 0}
+.card kbd{background:#222;border:1px solid #333;border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px;color:#ddd}
+.card .btn{display:block;width:100%;margin:0 0 16px;background:#1f1f1f;color:#eee;border:1px solid #333;border-radius:8px;padding:11px;font:inherit;font-weight:500;cursor:pointer}
+.card .btn:hover{background:#2a2a2a}
+.card .state-list{margin:0}
+
+/* Turn-off buttons in the indicator bars */
+.ind-actions{margin-left:auto;display:flex;gap:8px;flex:none}
+.ind-btn{background:#1f1f1f;color:#eee;border:1px solid #3a3a3a;border-radius:999px;padding:7px 14px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.ind-btn:hover{background:#2a2a2a;border-color:#555}
+.ind-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.ind-btn[hidden]{display:none}
+@media (max-width:700px){.caption-bar,.mic-status{flex-wrap:wrap}.ind-actions{margin-left:0}}
+
+.page{padding:20px 20px 24px}html,body{background:#0b0b0b}.embed-hint{color:#9a9a9a;margin:0 0 16px;font-size:15px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="page">
+  <p class="embed-hint">Turn your sound on. Turn on <b>Screen Reader</b> or <b>Voice Select</b> in the Accessibility menu, or turn on the microphone and say any label you see. Switch brands to compare Audi and Porsche.</p>
+
+  <div class="proto-tools">
+  <div class="brand-switch" role="group" aria-label="Infotainment brand">
+    <span>Brand</span>
+    <button data-brand="audi" aria-pressed="true">Audi</button>
+    <button data-brand="porsche" aria-pressed="false">Porsche</button>
+  </div>
+  <button class="mic-toggle" id="micToggle" aria-pressed="false"><span class="mdot" aria-hidden="true"></span><span class="mlabel">Turn on microphone</span></button>
+  </div>
+
+  <!-- ===================== PROTOTYPE ===================== -->
+  <section class="panel" id="tab-proto">
+    <div class="proto-layout">
+      <div>
+        <div class="stage-wrap" id="wrap"><div class="stage" id="stage" aria-label="Infotainment screen prototype"></div></div>
+        <div class="caption-bar" id="caption" aria-live="polite"><span class="dot"></span><span class="lbl">Screen Reader</span><span id="captionText">Off. Open Accessibility from the app grid to turn it on.</span><span class="ind-actions"><button class="ind-btn" id="srOffBtn" hidden>Turn off Screen Reader</button></span></div>
+        <div class="mic-status"><span class="lbl">Voice</span><span id="micStatus" aria-live="polite">Turn on the microphone and say any label you see, such as “Accessibility”.</span><span class="ind-actions"><button class="ind-btn" id="vsOffBtn" hidden>Turn off Voice Select</button><button class="ind-btn" id="micOffBtn" hidden>Turn off microphone</button></span></div>
+      </div>
+      <div class="cards">
+        <section class="card" aria-labelledby="cardSR">
+          <p class="eyebrow">Try this</p>
+          <h3 id="cardSR">Screen Reader</h3>
+          <ol>
+            <li>Select <b>Accessibility</b> in the app grid.</li>
+            <li>Turn on the <b>Screen Reader</b> switch. The first time, the tutorial opens.</li>
+            <li>Agree to the disclaimer and allow notifications.</li>
+            <li>Open the Screen Reader menu with <b>›</b> to change the speech rate or restart the tutorial.</li>
+          </ol>
+          <h4>With Screen Reader on</h4>
+          <ul>
+            <li><b>Click once</b> on an item to hear it (a frame marks it).</li>
+            <li><b>Click it again</b> or double-click to select it.</li>
+            <li><kbd>→</kbd> <kbd>←</kbd> move to the next or previous item, <kbd>Enter</kbd> selects it.</li>
+            <li><kbd>R</kbd> reads the whole screen, <kbd>M</kbd> opens the Screen Reader menu.</li>
+          </ul>
+        </section>
+        <section class="card" aria-labelledby="cardVA">
+          <p class="eyebrow">Try this</p>
+          <h3 id="cardVA">Voice access</h3>
+          <ol>
+            <li>Turn on the microphone above the screen, then say any label you see, such as <b>“Accessibility”</b>.</li>
+            <li>Say <b>“Activate Voice Select”</b>, or turn on its switch in Accessibility.</li>
+            <li>Set Group Digital Assistant as the default, then follow the tutorial.</li>
+            <li>With Voice Select on, say a number: <b>“Select 3”</b>.</li>
+          </ol>
+          <h4>Type or tap a command</h4>
+          <div class="vs-box">
+            <input id="vsInput" placeholder="Type a label or command, e.g. Accessibility" aria-label="Voice command">
+            <button id="vsMic" title="Turn the microphone on or off" aria-label="Turn the microphone on or off">🎤</button>
+          </div>
+          <div class="chips" id="vsChips">
+            <button>Activate Voice Select</button><button>Activate Screen Reader</button>
+            <button>I agree</button><button>Next</button><button>Close</button><button>Go back</button><button>Go home</button>
+            <button>Scroll down</button><button>Hide numbers</button><button>Show numbers</button>
+          </div>
+          <div id="vsFeedback">Microphone off. Type a label above, or turn on the microphone.</div>
+        </section>
+        <section class="card" aria-labelledby="cardState">
+          <p class="eyebrow">Prototype</p>
+          <h3 id="cardState">Prototype state</h3>
+          <button class="btn" id="resetBtn">Reset the prototype (first-time user)</button>
+          <ul class="state-list" id="stateList"></ul>
+        </section>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* Shared by index.html (prototype) and design-system.html */
+/* =========================================================
+   ICONS (48×48 line icons)
+   ========================================================= */
+const P = {
+  home:'<path d="M8 23 24 9l16 14M12 20v19h24V20"/>',
+  apps:'<rect x="9" y="9" width="12" height="12"/><rect x="27" y="9" width="12" height="12"/><rect x="9" y="27" width="12" height="12"/><rect x="27" y="27" width="12" height="12"/>',
+  nav:'<path d="M24 6 40 42 24 35 8 42Z"/>',
+  radio:'<circle cx="24" cy="19" r="3"/><path d="M24 22v20M20 42h8M17 12a10 10 0 0 0 0 14M31 12a10 10 0 0 1 0 14M12 7a17 17 0 0 0 0 24M36 7a17 17 0 0 1 0 24"/>',
+  sat:'<circle cx="24" cy="24" r="4"/><path d="M16 16a11 11 0 0 0 0 16M32 16a11 11 0 0 1 0 16M10 10a19 19 0 0 0 0 28M38 10a19 19 0 0 1 0 28"/>',
+  phone:'<rect x="15" y="5" width="18" height="38" rx="2"/><path d="M21 9h6"/>',
+  media:'<circle cx="16" cy="34" r="5"/><circle cx="34" cy="30" r="5"/><path d="M21 34V10l18-4v24"/>',
+  project:'<rect x="9" y="9" width="30" height="30" rx="7"/><circle cx="24" cy="24" r="9"/><path d="M22 20l6 4-6 4z"/>',
+  car:'<path d="M7 31v-7l5-9h24l5 9v7zM10 31v5h6v-5M32 31v5h6v-5M9 24h30"/><circle cx="14" cy="27.5" r="1.4"/><circle cx="34" cy="27.5" r="1.4"/>',
+  charge:'<path d="M25 15h6a9 9 0 0 1 0 18h-6zM40 19h5M40 29h5M25 24c-7 0-7 12-17 12"/>',
+  store:'<path d="M9 17h30l-2 25H11z"/><path d="M18 17v-4a6 6 0 0 1 12 0v4"/><rect x="18.5" y="23" width="5" height="5"/><rect x="25.5" y="23" width="5" height="5"/><rect x="18.5" y="30" width="5" height="5"/><rect x="25.5" y="30" width="5" height="5"/>',
+  assist:'<path d="M8 12h32v20H21l-8 7v-7H8z"/><path d="M17 22h.01M24 22h.01M31 22h.01" stroke-width="3.5"/>',
+  gear:'<circle cx="18" cy="24" r="5"/><circle cx="18" cy="24" r="10" stroke-dasharray="3.4 2.6" stroke-width="4.5"/><circle cx="37" cy="26" r="3"/><circle cx="37" cy="26" r="6.5" stroke-dasharray="2.6 2.2" stroke-width="3.5"/>',
+  drive:'<path d="M14 27l3-8h14l3 8v5H14zM14 26h20"/><path d="M6 30c2 6 9 9 18 9s16-3 18-9"/>',
+  a11y:'<circle cx="24" cy="24" r="17"/><circle cx="24" cy="15" r="2.6"/><path d="M15 20l9 2 9-2M24 22v8l-4 8M24 30l4 8"/>',
+  legal:'<rect x="13" y="6" width="22" height="36"/><text x="24" y="31" font-size="19" text-anchor="middle" fill="currentColor" stroke="none" font-family="Arial">§</text>',
+  search:'<circle cx="27" cy="22" r="10"/><path d="M34 29l8 8M5 17h9M5 23h7M5 29h9"/>',
+  user:'<circle cx="24" cy="16" r="7"/><path d="M10 40v-4a8 8 0 0 1 8-8h12a8 8 0 0 1 8 8v4z"/>',
+  wifi:'<path d="M7 19a24 24 0 0 1 34 0M12 25a16 16 0 0 1 24 0M17 31a9 9 0 0 1 14 0"/><circle cx="24" cy="37" r="1.6" fill="currentColor"/>',
+  shield:'<path d="M24 6 38 11v11c0 10-6 17-14 20-8-3-14-10-14-20V11z"/><rect x="19" y="24" width="10" height="8"/><path d="M21 24v-3a3 3 0 0 1 6 0v3"/>',
+  mic:'<rect x="19" y="5" width="10" height="21" rx="5"/><path d="M13 22a11 11 0 0 0 22 0M24 33v8M19 41h10"/>',
+  bell:'<path d="M14 33V22a10 10 0 0 1 20 0v11l3 3H11zM21 40a3 3 0 0 0 6 0"/>',
+  back:'<path d="M9 14h30v16H25"/><path d="M15 8 9 14l6 6" />',
+  chev:'<path d="M17 9l15 15-15 15"/>',
+  sr:'<circle cx="16" cy="15" r="6"/><path d="M5 41v-6a7 7 0 0 1 7-7h9a7 7 0 0 1 7 7v6z"/><path d="M34 17v13M39 11v25M44 19v9"/>',
+  tap:'<path d="M20 27V11a3 3 0 0 1 6 0v11l8 2a4 4 0 0 1 3 5l-3 12H20l-7-9a3 3 0 0 1 4-4z"/><path d="M14 10a11 11 0 0 1 18 0"/>',
+  swipe:'<path d="M20 29V13a3 3 0 0 1 6 0v11l8 2a4 4 0 0 1 3 5l-2 10H20l-7-9a3 3 0 0 1 4-4z"/><path d="M6 7h30M30 2l6 5-6 5"/>',
+  scroll:'<rect x="10" y="5" width="28" height="38" rx="3"/><path d="M16 13h16M16 20h16M16 27h16M16 34h10"/><path d="M44 16v16M41 19l3-3 3 3M41 29l3 3 3-3"/>',
+  check:'<circle cx="24" cy="24" r="17"/><path d="M16 24l6 6 11-12"/>',
+  voice:'<circle cx="15" cy="16" r="6"/><path d="M4 42v-7a6 6 0 0 1 6-6h10a6 6 0 0 1 6 6v7z"/><path d="M31 20v6M36 10v26M41 16v14M46 21v4"/>',
+  themes:'<path d="M30 6l12 12-14 14-12-12z"/><path d="M16 20l-6 6 12 12 6-6M10 26l-4 14 12-2M22 12l14 14"/>',
+  roadside:'<circle cx="11" cy="8" r="1.6" fill="currentColor"/><path d="M11 14v14M8 14h3M8 28h6"/><path d="M42 12a7 7 0 0 1-9 9L19 35a4 4 0 1 1-6-6l14-14a7 7 0 0 1 9-9l-4 4 1 4 4 1z"/>',
+  manual:'<path d="M6 10h14a4 4 0 0 1 4 4v28a3 3 0 0 0-3-3H6zM42 10H28a4 4 0 0 0-4 4v28a3 3 0 0 1 3-3h15z"/><circle cx="33" cy="17" r="1.4" fill="currentColor"/><path d="M33 22v10M31 32h4"/>',
+  bt:'<rect x="9" y="6" width="30" height="36"/><path d="M18 18l12 12-6 5V13l6 5-12 12"/>',
+  dkey:'<rect x="12" y="4" width="20" height="40" rx="3"/><circle cx="22" cy="18" r="4"/><path d="M22 22v12M22 27h3M22 31h3M36 16a8 8 0 0 1 0 14M40 12a14 14 0 0 1 0 22"/>',
+  srApp:'<path d="M6 10h28v18H6zM10 34h18"/><path d="M26 32l6-5h5v14h-5l-6-5z" fill="currentColor"/><path d="M41 28a6 6 0 0 1 0 12M44 24a11 11 0 0 1 0 20"/>',
+  chevL2:'<path d="M30 9 15 24l15 15"/>',
+  recirc:'<path d="M5 33h38l-3-8-9-4H17l-7 5z"/><circle cx="14" cy="34" r="3"/><circle cx="34" cy="34" r="3"/><path d="M15 15a12 8 0 0 1 19-1"/><path d="M31 9l3 5-6 1"/>',
+  seatHeat:'<path d="M12 6l3 24h15l5 12M15 30l-2 12"/><path d="M24 8c-2 3 2 5 0 8s2 5 0 8M31 8c-2 3 2 5 0 8s2 5 0 8"/>',
+  seatVent:'<path d="M10 10l3 22h15l5 10M13 32l-2 10"/><circle cx="33" cy="14" r="2"/><path d="M33 12c-1-4 2-7 5-6s1 6-5 6zM35 14c4-1 7 2 6 5s-6 1-6-5zM33 16c1 4-2 7-5 6s-1-6 5-6zM31 14c-4 1-7-2-6-5s6-1 6 5z"/>',
+  fan:'<circle cx="24" cy="24" r="2.5"/><path d="M24 21c-2-8 1-15 7-14s3 10-7 14zM27 24c8-2 15 1 14 7s-10 3-14-7zM24 27c2 8-1 15-7 14s-3-10 7-14zM21 24c-8 2-15-1-14-7s10-3 14 7z"/>',
+  defrost:'<path d="M6 30a30 18 0 0 1 36 0l-3 6a26 14 0 0 0-30 0z"/><path d="M16 22c-2-3 2-5 0-8s2-5 0-8M24 21c-2-3 2-5 0-8s2-5 0-8M32 22c-2-3 2-5 0-8s2-5 0-8"/>',
+  rearDef:'<rect x="6" y="10" width="30" height="22" rx="4"/><path d="M14 16c-2 2 2 4 0 6s2 4 0 6M21 16c-2 2 2 4 0 6s2 4 0 6M28 16c-2 2 2 4 0 6s2 4 0 6"/><path d="M10 38h22"/>',
+};
+P.chevL = '<path d="M30 9 15 24l15 15"/>';
+const ico = (n, cls='') => `<svg class="ico ${cls}" viewBox="0 0 48 48" aria-hidden="true">${P[n]}</svg>`;
+
+/* Porsche-style filled, colored icons */
+const HEX = [[24,6],[39.6,15],[39.6,33],[24,42],[8.4,33],[8.4,15]];
+const PP = {
+  apps:'<g fill="#fff">'+[6,19,32].map(x=>[13,26].map(y=>`<rect x="${x}" y="${y}" width="10.5" height="10" rx="2"/>`).join('')).join('')+'</g>',
+  nav:'<path d="M24 4 39 42 24 33Z" fill="#1565c0"/><path d="M24 4 9 42 24 33Z" fill="#42a5f5"/>',
+  media:'<path d="M17 36V12l23-6v25" fill="none" stroke="#e53935" stroke-width="4.5" stroke-linejoin="round"/><circle cx="12" cy="36" r="6" fill="#e53935"/><circle cx="35" cy="31" r="6" fill="#c62828"/>',
+  phone:'<path transform="translate(2 2) scale(1.85)" fill="#2fbf4a" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>',
+  car:'<path d="M7 31v-7l5-10h24l5 10v7z" fill="#fff"/><rect x="8" y="30" width="8" height="7" rx="2" fill="#fff"/><rect x="32" y="30" width="8" height="7" rx="2" fill="#fff"/><path d="M14 17h20l3 7H11z" fill="#1b1f3e"/><circle cx="14" cy="27" r="2.3" fill="#1b1f3e"/><circle cx="34" cy="27" r="2.3" fill="#1b1f3e"/><path d="M19 28h10" stroke="#1b1f3e" stroke-width="2"/>',
+  search:'<circle cx="28" cy="19" r="11" fill="none" stroke="#fff" stroke-width="3"/><path d="M20 27 8 40" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>',
+  charge:'<rect x="18" y="3" width="12" height="5" rx="1.5" fill="#2e9e3a"/><rect x="12" y="7" width="24" height="37" rx="4" fill="#1f8a2c"/><rect x="12" y="7" width="13" height="37" rx="4" fill="#3ccf55" opacity=".55"/>',
+  themes: HEX.map((p,i)=>{const q=HEX[(i+1)%6];return `<path d="M24 24L${p}L${q}Z" fill="${['#ff5a5f','#ffb23f','#ffe14d','#3ddc84','#3d8bfd','#a15cff'][i]}"/>`}).join('')
+          + `<path d="M${HEX.map(p=>p.join(' ')).join('L')}Z" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/><circle cx="24" cy="24" r="8" fill="#fff" opacity=".55"/>`,
+  devices:'<rect x="15" y="5" width="18" height="38" rx="3" fill="none" stroke="#fff" stroke-width="2.6"/><path d="M21 38h6" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>',
+  a11y:'<g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="19"/><path d="M14 19l10 2.5L34 19M24 21.5v8l-5 9M24 29.5l5 9"/></g><circle cx="24" cy="13.5" r="3" fill="#fff"/>',
+};
+const pico = (n, count) => `<svg viewBox="0 0 48 48" aria-hidden="true">${n==='notif'
+  ? `<rect x="5" y="8" width="38" height="28" rx="4" fill="#fff"/><path d="M20 35.5h8l-4 5z" fill="#fff"/><text x="24" y="29" text-anchor="middle" font-size="19" font-weight="600" fill="#111" font-family="Arial">${count||''}</text>`
+  : PP[n]}</svg>`;
+
+/* Brand theme + brand-specific copy */
+let BRAND = location.hash==='#porsche' ? 'porsche' : 'audi';
+const COPY = {
+  audi:{ cc:['Closed captions','Enable captions for supported content'], hc:['High contrast text','Improve readability by increasing the contrast'],
+         mag:['Magnification','Tap three times to magnify screen'], sr:['Screen Reader','Enables spoken descriptions and screen control with touch gestures'],
+         voice:['Voice Select','Controlling the screen with voice commands'], agree:'I agree' },
+  porsche:{ cc:['Subtitles','Activate subtitles with supported content'], hc:['Text with high contrast','Improve reading by increasing contrast'],
+         mag:['Magnifying glass','Enlarge content on the display by tapping three times'], sr:['Screen Reader','Read out content on the display'],
+         voice:['Voice Select','Control contents with voice commands'], agree:'Confirm' },
+};
+const C = () => COPY[BRAND];
+
+const toggle = on => `<span class="toggle ${on?'on':''}" aria-hidden="true"></span>`;
+
+/* Brand: #porsche / #audi in the URL wins, then the last choice, then Audi */
+(function(){
+  if(location.hash==='#porsche' || location.hash==='#audi'){ BRAND = location.hash.slice(1); return; }
+  try{ const s = localStorage.getItem('ia-brand'); if(s==='porsche' || s==='audi') BRAND = s; }catch(e){}
+})();
+function applyBrand(b){
+  BRAND = b;
+  document.body.classList.toggle('porsche', b==='porsche');
+  document.querySelectorAll('[data-brand]').forEach(x=>x.setAttribute('aria-pressed', x.dataset.brand===b));
+  document.querySelectorAll('a[data-keep-brand]').forEach(a=>{ a.hash = b==='porsche' ? 'porsche' : ''; });
+  try{ localStorage.setItem('ia-brand', b); }catch(e){}
+  try{ history.replaceState(null,'', b==='porsche' ? '#porsche' : location.pathname + location.search); }catch(e){ /* no URL to update (sandboxed preview) */ }
+}
+function initBrandSwitch(onChange){
+  document.querySelectorAll('[data-brand]').forEach(x=>x.onclick=()=>{ applyBrand(x.dataset.brand); if(onChange) onChange(x.dataset.brand); });
+  applyBrand(BRAND);
+}
+
+</script>
+<script>
+
+/* =========================================================
+   STATE
+   ========================================================= */
+const fresh = () => ({
+  screen:'apps', srOn:false, agreed:{sr:false, vs:false}, notifAsked:{sr:null, vs:null}, notifs:[], notifOpen:false,
+  tut:null, // {feat:'sr'|'vs', mode:'first'|'second', page, from:'a11y'|'sr'|'vs'}
+  dialog:null, hc:false, cc:false, mag:false, voice:false, hints:true, rate:1, practiced:false,
+  assistant:'other', // ★★★ Voice Select needs the brand assistant as default
+  showNums:true,
+  app:'sr', doc:'about', shot:0,
+  clim:{ on:true, auto:true, ac:true, recirc:false, max:false, rear:false, tL:75, tR:73, heatL:1, heatR:0, ventL:0, ventR:0 },
+});
+const FEAT = {
+  sr:{ name:'Screen Reader', menu:'sr', n:8, icon:'sr', notif:{t:'Screen Reader is on', s:'Select to open the Screen Reader settings.'} },
+  vs:{ name:'Voice Select', menu:'vs', n:5, icon:'mic', notif:{t:'Voice Select is on', s:'Say “Select” and a number to choose an item.'} },
+};
+let S = fresh();
+
+const stage = document.getElementById('stage');
+const wrap = document.getElementById('wrap');
+
+/* =========================================================
+   SCREENS
+   ========================================================= */
+const APPS = [
+  ['nav','Navigation'],['radio','Radio'],['sat','Satellite radio'],['phone','Phone'],['project','Smartphone projection'],
+  ['media','Media'],['car','Vehicle'],['store','Store','go:store'],['themes','Themes'],['gear','Settings'],
+  ['drive','Driver assistance'],['a11y','Accessibility','go:a11y'],['legal','Legal notes'],['search','Search'],['roadside','Online roadside assistance'],
+  ['manual',"Online owner's manual"],['bt','Bluetooth phone'],['dkey','Digital key'],
+];
+
+function header(title, backAction, extra=''){
+  return `<div class="header">
+    <button class="back" data-sr data-role="button" aria-label="Back" data-action="${backAction}">${ico(BRAND==='porsche'?'chevL':'back')}</button>
+    <div class="h-title" data-sr data-role="heading">${title}</div>${extra}
+  </div>`;
+}
+function switchRow(key, title, sub, chevAction){
+  const on = S[key];
+  return `<div class="row ${chevAction?'has-chev':''}" data-sr data-role="switch" aria-checked="${on}" aria-label="${title}. ${sub}" data-action="toggle:${key}">
+    <div class="txt"><div class="t">${title}</div><div class="s">${sub}</div></div>
+    ${toggle(on)}
+    ${chevAction?`<button class="chev" data-sr data-role="button" aria-label="${title} settings" data-action="${chevAction}">${ico('chev')}</button>`:''}
+  </div>`;
+}
+function linkRow(title, sub, action){
+  return `<div class="row" data-sr data-role="link" aria-label="${title}${sub?'. '+sub:''}" data-action="${action}">
+    <div class="txt"><div class="t">${title}</div>${sub?`<div class="s">${sub}</div>`:''}</div>
+    <span class="chev">${ico('chev')}</span></div>`;
+}
+
+const RATES = [[.7,'Slow'],[.85,'Relaxed'],[1,'Normal'],[1.25,'Fast'],[1.5,'Very fast']];
+const rateIdx = () => RATES.findIndex(r=>r[0]===S.rate);
+
+const screens = {
+  apps(){
+    if(BRAND==='porsche'){
+      const tiles = [['search','Search','na'],['nav','Navigation','na'],['media','Media','na'],['phone','Phone','na'],['car','Car','na'],
+                     ['charge','Charging','na'],['themes','Themes','na'],['devices','Devices','na'],['a11y','Accessibility','go:a11y'],['notif','Notifications','notif:toggle']];
+      return `<div class="p-head"><button data-sr data-role="button" aria-label="Profile, Driver" data-action="na">Driver <span class="caret"></span></button></div>
+        <div class="p-grid">${tiles.map(([i,l,a])=>`<button class="p-tile" data-sr data-role="button" aria-label="${l}${i==='notif'?', '+S.notifs.length+' new':''}" data-action="${a}">${pico(i, S.notifs.length)}<span>${l}</span></button>`).join('')}</div>
+        <div class="p-dots" aria-hidden="true"><i></i><i class="on"></i><i></i><i></i><i></i></div>`;
+    }
+    return `<div class="grid">${APPS.map(([i,l,a])=>{
+      const art = (i==='a11y') ? `<span class="tile">${ico(i)}</span>` : ico(i);
+      return `<button class="app" data-sr data-role="button" aria-label="${l}" data-action="${a||'na'}">${art}<span>${l}</span></button>`;
+    }).join('')}</div>`;
+  },
+  a11y(){
+    return header('Accessibility','go:apps') + `<div class="list">
+      ${switchRow('cc',...C().cc)}
+      ${switchRow('hc',...C().hc)}
+      ${switchRow('mag',...C().mag)}
+      ${switchRow('srOn',...C().sr,'go:sr')}
+      ${switchRow('voice',...C().voice,'go:vs')}
+      ${linkRow('Legal notices','', 'na')}
+    </div>`;
+  },
+  sr(){
+    const [, rl] = RATES[rateIdx()];
+    return header('Screen Reader','go:a11y') + `<div class="list">
+      ${switchRow('srOn','Screen Reader','Reads aloud the content on the screen')}
+      ${linkRow('Tutorial','Learn the basic Screen Reader gestures','tutorial:sr')}
+      <div class="row" data-sr data-role="text" aria-label="Speech rate, ${rl}">
+        <div class="txt"><div class="t">Speech rate</div><div class="s">How fast the Screen Reader speaks</div></div>
+        <button class="step-btn" data-sr data-role="button" aria-label="Slower" data-action="rate:-1">−</button>
+        <span class="val">${rl}</span>
+        <button class="step-btn" data-sr data-role="button" aria-label="Faster" data-action="rate:1">+</button>
+      </div>
+      ${switchRow('hints','Usage hints','Tells you how to use the focused item')}
+    </div>`;
+  },
+  vs(){
+    return header('Voice Select','go:a11y') + `<div class="list">
+      ${switchRow('voice','Voice Select','Controlling the screen with voice commands')}
+      ${linkRow('Tutorial','Learn the basic Voice Select commands','tutorial:vs')}
+      ${linkRow('Default voice assistant', S.assistant==='brand'?'Group Digital Assistant':'Third-party assistant','assistant:pick')}
+      ${switchRow('showNums','Show numbers','Display a number next to each item you can select')}
+    </div>`;
+  },
+  store(){
+    return header('Store','go:apps') + `<div class="list store-apps">
+      ${['sr','vs'].map(k=>`<div class="row" data-sr data-role="link" aria-label="${STORE[k].name}. Accessibility, installed" data-action="app:${k}">
+        <span class="ico-tile">${ico(STORE[k].icon)}</span>
+        <div class="txt"><div class="t">${STORE[k].name}</div><div class="s">Accessibility · Installed</div></div><span class="chev">${ico('chev')}</span></div>`).join('')}
+    </div>`;
+  },
+  app(){
+    const A = STORE[S.app];
+    const btns = A.uninstall ? [['Uninstall','na'],['Open','open']] : [['Open','open']];
+    return `<div class="app-head">
+        <button class="back" data-sr data-role="button" aria-label="Back" data-action="go:store">${ico(BRAND==='porsche'?'chevL':'back')}</button>
+        <button class="back" data-sr data-role="button" aria-label="Search" data-action="na" style="margin-left:4px">${ico('search')}</button>
+        <span class="h-icon" aria-hidden="true">${ico(A.icon)}</span>
+        <div class="h-title" data-sr data-role="heading">${A.name}</div>
+      </div>
+      <div class="store-list">
+        ${linkRow('About this app', A.about[0]+' · '+A.about[1], 'doc:about')}
+        ${linkRow('What’s new?','', 'doc:news')}
+        ${linkRow('Additional information','', 'doc:info')}
+      </div>
+      <div class="carousel">
+        <button class="arr" data-sr data-role="button" aria-label="Previous screenshot" data-action="shot:-1">${ico('chevL')}</button>
+        <div class="shot" data-sr data-role="text" aria-label="Screenshot ${S.shot+1} of 3">${shot(S.app,S.shot)}<span class="cap">${S.shot+1} / 3</span></div>
+        <button class="arr" data-sr data-role="button" aria-label="Next screenshot" data-action="shot:1">${ico('chev')}</button>
+      </div>
+      <div class="bar" style="grid-template-columns:repeat(${btns.length},1fr)">${btns.map(([l,a])=>`<button data-sr data-role="button" data-action="${a}">${l}</button>`).join('')}</div>`;
+  },
+  about(){
+    const A = STORE[S.app], D = {about:['About this app',A.about], news:['What’s new?',A.news], info:['Additional information',A.info]}[S.doc];
+    return header(D[0],'go:app') + `<div class="about-body">${D[1].map(p=>`<p data-sr data-role="text" data-auto>${p}</p>`).join('')}</div>`;
+  },
+  tutorial(){
+    const {feat,mode,page} = S.tut;
+    const F = FEAT[feat], N = F.n;
+    const T = TUTS[feat][page-1];
+    const title = `${page===1?'Welcome to '+F.name:T.title} (Page ${page} of ${N})`;
+    let steps = '<div class="stepper" aria-hidden="true">';
+    for(let i=1;i<=N;i++){ steps += `${i>1?`<b class="${i<=page?'done':''}"></b>`:''}<i class="${i<page?'done':i===page?'cur':''}"></i>`; }
+    steps += '</div>';
+    const first = (BRAND==='porsche' && T.bodyFirstP) || T.bodyFirst;
+    const paras = (page===1 ? (mode==='first'?first:T.bodySecond) : T.body)
+      .map(p=>`<p data-sr data-role="text" data-auto>${p.replace(/\{AGREE\}/g, C().agree)}</p>`).join('');
+    let left, right;
+    if(page===1){ left=['Close','tut:close']; right= mode==='first' ? [C().agree,'tut:agree'] : ['Next','tut:next']; }
+    else { left=['Previous','tut:prev']; right= page===N ? ['Done','tut:done'] : ['Next','tut:next']; }
+    return header(title,'tut:close',steps) + `
+      <div class="tut-body">${paras}${T.extra?T.extra():''}</div>
+      <div class="tut-art" aria-hidden="true">${ico(T.art)}</div>
+      <div class="bar">
+        <button data-sr data-role="button" data-action="${left[1]}">${left[0]}</button>
+        <button data-sr data-role="button" data-action="${right[1]}">${right[0]}</button>
+      </div>`;
+  },
+};
+
+/* Store entries: text from the in-car app pages */
+const STORE = {
+  sr:{ name:'Screen Reader', icon:'srApp', menu:'sr', uninstall:true,
+    about:['Provider: VWGroup',
+      'Screen Reader is an accessibility service that helps blind and visually impaired users interact with the infotainment system. The contents of the screen are read out loud and you can control screen navigation with gestures.',
+      'After installation this can be enabled in Settings → Accessibility → Screen Reader or by the voice command “Activate Screen Reader”. Once activated, the touch interaction with the screen is changed and you will need to use different gestures to use the system. Use swipe right and swipe left to navigate the elements on the screen and double tap to activate an element. Use two fingers to scroll the screen. More details are described in the initial tutorial, which can also be found in the context menu (swipe down then right).',
+      'Always pay careful attention to the road. Use of the Screen Reader accessibility service may be distracting to the driver, so only use this tool when it is safe to do so.'],
+    news:['Release notes for the latest version of Screen Reader appear here.'],
+    info:['Version, storage size, permissions and supported languages for Screen Reader appear here.'] },
+  vs:{ name:'Voice Select', icon:'voice', menu:'vs', uninstall:false,
+    about:['Provider: VWGroup',
+      'Voice Select is an accessibility service that helps anyone who has difficulty physically manipulating a touch screen. You can use your voice to open apps and navigate the infotainment system hands-free. This app is an extension of the Group Digital Assistant and only works in combination with it.',
+      'After installation, this service can be enabled in Settings → Accessibility → Voice Select or by the voice command “Activate Voice Select”. Once activated, numbers will appear on top of selectable elements. To select an element, say “Tap”, “Select”, “Pick”, or “Choose” followed by the number. More interaction details are described in the initial tutorial.',
+      'Always pay careful attention to the road. Use of the Voice Select accessibility service may be distracting to the driver, so only use this tool when it is safe to do so.'],
+    news:['Release notes for the latest version of Voice Select appear here.'],
+    info:['Version, storage size, permissions and supported languages for Voice Select appear here.'] },
+};
+/* Tiny mock screenshots for the store carousel */
+function shot(app, i){
+  let h = '<i style="left:10px;top:14px;width:36px;height:112px;background:#2a2a2a"></i>';
+  h += [0,1,2,3].map(k=>`<i style="left:58px;top:${20+k*28}px;width:${170-(k%2)*40}px;height:8px;background:#5a5a5a"></i>`).join('');
+  if(app==='sr') h += `<i style="left:52px;top:${12+i*28}px;width:184px;height:22px;background:none;border:2px solid #3ecf3e"></i>`;
+  else h += [0,1,2,3].slice(0,i+2).map(k=>`<i style="left:232px;top:${14+k*28}px;width:13px;height:13px;border-radius:7px 7px 7px 2px;background:#e3ecf7"></i>`).join('');
+  return h;
+}
+const TUTS = {};
+TUTS.sr = [
+  { art:'srApp',
+    bodyFirst:[
+      'Screen Reader is an accessibility service intended for people who have difficulty seeing the screen. When Screen Reader is on, the focused item on the screen is spoken out loud.',
+      '<b>Always pay attention to the road. Use of the Screen Reader accessibility service may be distracting to the driver. Only use this tool when it is safe to do so.</b>',
+      'To accept these terms, swipe right to find the ‘{AGREE}’ button, and double-tap. To close this tutorial, swipe right again to select the ‘Close’ button, and double-tap to select.'],
+    bodySecond:[
+      'Screen Reader is an accessibility service intended for people who have difficulty seeing the screen. When Screen Reader is on, the focused item on the screen is spoken out loud.',
+      'This tutorial shows you the basic gestures. Swipe right to find the ‘Next’ button, and double-tap.'] },
+  { title:'Explore by touch', art:'tap',
+    body:['Touch any item once. Screen Reader reads it aloud and draws a frame around it.','Try it: touch the button below once.'],
+    extra:()=>`<button class="practice" data-sr data-role="button" aria-label="Practice button">Practice button</button>` },
+  { title:'Move between items', art:'swipe',
+    body:['Swipe right to move to the next element on the screen, and swipe left to move to the previous one. Screen Reader reads each element as you move.','In this prototype, use the right and left arrow keys.'] },
+  { title:'Activate an item', art:'tap',
+    body:['Double-tap anywhere on the screen to activate the element in the frame. In this prototype, click it a second time.','Try it: touch the button below, then activate it.'],
+    extra:()=>`<button class="practice ${S.practiced?'ok':''}" data-sr data-role="button" data-action="practice">${S.practiced?ico('check')+' Well done':'Select me'}</button>` },
+  { title:'Scroll with two fingers', art:'scroll',
+    body:['Use two fingers to scroll the screen. In this prototype, use the mouse wheel or trackpad.'],
+    extra:()=>`<div class="mini-list">${Array.from({length:20},(_,i)=>`<div data-sr data-role="text">List item ${i+1}</div>`).join('')}</div>` },
+  { title:'Context menu', art:'apps',
+    body:['Swipe down then right to open the context menu. From there you can read the screen from the top, start this tutorial again or open the Screen Reader settings.','In this prototype, press M.'] },
+  { title:'Screen Reader settings', art:'gear',
+    body:['To change the speech rate or turn usage hints on or off, go to Settings, Accessibility, Screen Reader.','To turn off the Screen Reader, select the Screen Reader switch in the same menu, or say “Deactivate Screen Reader”.'] },
+  { title:'You are all set', art:'check',
+    body:['You have finished the Screen Reader tutorial.','You can start it again at any time from the context menu or the Screen Reader settings.'] },
+];
+TUTS.vs = [
+  { art:'voice',
+    bodyFirst:[
+      'Voice Select allows you to control your Infotainment system using voice commands, for example by saying “Select 1”.',
+      'Always pay careful attention to the road. Using the Voice Select accessibility service may be distracting to the driver. Only use this tool when it is safe to do so.',
+      'To accept these terms, please select ‘{AGREE}’. To close this tutorial, select ‘Close’.'],
+    bodyFirstP:[
+      'With Voice Select you can operate the infotainment system using voice commands. For example, say “Select 1”.',
+      'Using Voice Select can distract the driver, so please pay attention to traffic at all times. Only use this function if you are not endangering yourself or others.',
+      'If you agree to the terms of use, select “Confirm”. To close this tutorial, select “Close”.'],
+    bodySecond:[
+      'Voice Select allows you to control your Infotainment system using voice commands, for example by saying “Select 1”.',
+      'This tutorial shows you the basic commands. Say “Next” to begin.'] },
+  { title:'Numbers on the screen', art:'apps',
+    body:['When Voice Select is on, a number appears next to every item you can select.','To select an item, say “Tap”, “Select”, “Pick” or “Choose” followed by its number. Try it with the button below.'],
+    extra:()=>`<button class="practice ${S.practiced?'ok':''}" data-sr data-role="button" data-action="practice">${S.practiced?ico('check')+' Well done':'Select me'}</button>` },
+  { title:'Basic commands', art:'assist',
+    body:['Say “Go back” to return to the previous screen, or “Go home” to open the app grid.','Say “Scroll down” or “Scroll up” to move through a list.'] },
+  { title:'Show and hide numbers', art:'voice',
+    body:['Say “Hide numbers” to remove the numbers from the screen, and “Show numbers” to bring them back.','You can also say the name of a button, such as “Next” or “Close”.'] },
+  { title:'You are all set', art:'check',
+    body:['You have finished the Voice Select tutorial.','You can start it again at any time from the Voice Select menu.'] },
+];
+
+/* Dialogs (title/body may be functions of state) */
+const fname = () => FEAT[S.tut ? S.tut.feat : 'sr'].name;
+const DIALOGS = {
+  exit:{ title:'Exit the tutorial?', body:()=>`${fname()} stays on. You can start the tutorial again from the ${fname()} menu.`,
+         buttons:[['Exit','dlg:exit'],['Continue tutorial','dlg:close']] },
+  ctx:{ title:'Screen Reader menu', body:'Choose an option.',
+         buttons:[['Read from top','ctx:read'],['Tutorial','tutorial:sr'],['Settings','go:sr'],['Close','dlg:close']] },
+  needSR:{ title:'Screen Reader tutorial', body:'Turn on the Screen Reader to start the tutorial.',
+         buttons:[['OK','dlg:close']] },
+  needVS:{ title:'Voice Select tutorial', body:'Turn on Voice Select to start the tutorial.',
+         buttons:[['OK','dlg:close']] },
+  assistant:{ title:'Change the default voice assistant?', body:'Voice Select works only with Group Digital Assistant. Set Group Digital Assistant as your default voice assistant to turn on Voice Select.',
+         buttons:[['Cancel','dlg:close'],['Set as default','assistant:set']] },
+  notif:{ title:'Allow notifications?', body:()=>`${fname()} would like to send you notifications, for example to let you know when it is on.`,
+         buttons:[["Don't allow",'notif:no'],['Allow','notif:yes']] },
+};
+
+/* =========================================================
+   RENDER
+   ========================================================= */
+function rail(){
+  if(BRAND==='porsche'){
+    const d = new Date(), time = `${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
+    const ic = [['apps','All apps','go:apps'],['nav','Navigation','na'],['media','Media','na'],['phone','Phone','na'],['car','Car','na']];
+    return `<div class="p-rail">
+      <button class="p-time" data-sr data-role="button" aria-label="${time}. Notifications, ${S.notifs.length} new" data-action="notif:toggle">${time}</button>
+      <div class="p-net" aria-hidden="true">4G</div><i class="p-dot" aria-hidden="true"></i>
+      <div class="p-icons">${ic.map(([i,l,a])=>`<button data-sr data-role="button" aria-label="${l}" data-action="${a}">${pico(i)}</button>`).join('')}</div>
+      <div class="p-ind">${S.srOn?`<span title="Screen Reader on">${ico('sr')}</span>`:''}${S.voice?`<span class="mic" title="Voice Select listening">${ico('mic')}</span>`:''}</div>
+    </div>`;
+  }
+  const appsActive = S.screen==='apps';
+  const sb = [['nav','Navigation','na'],['radio','Radio','na'],['phone','Phone','na'],['car','Vehicle','na'],['gear','Settings','na'],['store','Store','go:store']];
+  return `<div class="rail">
+    <button class="bell" data-sr data-role="button" aria-label="Notifications, ${S.notifs.length} new" data-action="notif:toggle">${ico('bell')}${S.notifs.length?'<span class="badge"></span>':''}</button>
+    <div class="pager" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="edge" aria-hidden="true"></div>
+    <nav class="sidebar">
+      <div class="sb-top">
+        <button class="sb-btn" data-sr data-role="button" aria-label="Home" data-action="go:apps">${ico('home')}</button>
+        <button class="sb-btn ${appsActive?'active':''}" data-sr data-role="button" aria-label="All apps" data-action="go:apps">${ico('apps')}</button>
+      </div>
+      <div class="sb-grid">${sb.map(([i,l,a])=>`<button class="sb-btn" data-sr data-role="button" aria-label="${l}" data-action="${a}">${ico(i)}</button>`).join('')}</div>
+    </nav>
+    <div class="rail-foot">
+      <button class="avatar" data-sr data-role="button" aria-label="User profile" data-action="na">${ico('user')}</button>
+      <div class="status">${ico('wifi')}<span class="lte">LTE</span>${ico('shield')}<span class="${S.voice?'sr-ind':''}" ${S.voice?'title="Voice Select listening"':''}>${ico('mic')}</span>${S.srOn?`<span class="sr-ind" title="Screen Reader on">${ico('sr')}</span>`:''}</div>
+    </div>
+  </div>`;
+}
+/* Climate bar (Audi): the always-visible HVAC strip under the infotainment area */
+function climate(){
+  if(BRAND!=='audi') return '';
+  const c = S.clim;
+  const lv = (n, cool) => `<span class="cl-level ${cool?'cool':''}" aria-hidden="true">${[1,2,3].map(k=>`<i class="${k<=n?'on':''}"></i>`).join('')}</span>`;
+  const b = (k, label, inner, cls='') => `<button class="cl-btn ${cls}" data-sr data-role="button" aria-label="${label}" data-action="cl:${k}">${inner}</button>`;
+  const lvl = n => n ? `level ${n}` : 'off';
+  const temp = (side, name) => `<div class="cl-temp">
+      <button class="arrow dn" data-sr data-role="button" aria-label="Lower ${name} temperature" data-action="cl:${side}:-1">‹</button>
+      <div class="val" data-sr data-role="text" aria-label="${name} temperature, ${c[side]} degrees">${c[side]}<sup>°F</sup></div>
+      <button class="arrow up" data-sr data-role="button" aria-label="Raise ${name} temperature" data-action="cl:${side}:1">›</button></div>`;
+  return `<div class="climate ${c.on?'':'is-off'}" role="group" aria-label="Climate controls">
+    ${b('power', `Climate, ${c.on?'on':'off'}`, 'OFF', 'cl-power '+(c.on?'':'active'))}
+    ${b('recirc', `Air recirculation, ${c.recirc?'on':'off'}`, ico('recirc'), c.recirc?'':'dim')}
+    ${b('heatL', `Driver seat heating, ${lvl(c.heatL)}`, ico('seatHeat')+lv(c.heatL))}
+    ${b('ventL', `Driver seat ventilation, ${lvl(c.ventL)}`, ico('seatVent')+lv(c.ventL,true))}
+    ${temp('tL','driver')}
+    ${b('auto', `Automatic climate, ${c.auto?'on':'off'}`, 'AUTO', c.auto?'':'dim')}
+    ${b('ac', `Air conditioning, ${c.ac?'on':'off'}`, 'A/C', c.ac?'':'dim')}
+    ${b('menu', 'Climate menu', ico('fan')+'<small>Menu</small>')}
+    ${b('max', `Maximum defrost, ${c.max?'on':'off'}`, ico('defrost')+'<small>MAX</small>', c.max?'':'dim')}
+    ${b('rear', `Rear window defrost, ${c.rear?'on':'off'}`, ico('rearDef'), c.rear?'':'dim')}
+    ${temp('tR','passenger')}
+    ${b('ventR', `Passenger seat ventilation, ${lvl(c.ventR)}`, ico('seatVent')+lv(c.ventR,true))}
+    ${b('heatR', `Passenger seat heating, ${lvl(c.heatR)}`, ico('seatHeat')+lv(c.heatR))}
+  </div>`;
+}
+function climateAct(k, d){
+  const c = S.clim;
+  if(k==='menu') return toast('The climate menu is not part of this prototype');
+  if(k!=='power') c.on = true;                       // touching a control wakes the climate system
+  if(k==='power') c.on = !c.on;
+  else if(k==='tL' || k==='tR') c[k] = Math.max(60, Math.min(85, c[k] + Number(d)));
+  else if(/^(heat|vent)/.test(k)) c[k] = (c[k] + 1) % 4;
+  else c[k] = !c[k];
+  render();
+  if(S.srOn){
+    const el = stage.querySelector(`[data-action="cl:${k}${d?':'+d:''}"]`);
+    const text = (k==='tL'||k==='tR') ? `${k==='tL'?'Driver':'Passenger'} temperature, ${c[k]} degrees`
+               : stage.querySelector(`[data-action="cl:${k}"]`).getAttribute('aria-label');
+    if(el){ setFocus(el,false); speak([{text, el}]); }
+  }
+}
+function notifPanel(){
+  return `<div class="notif ${S.notifOpen?'open':''}" ${S.notifOpen?'':'aria-hidden="true"'}>
+    <div class="n-head"><span data-sr data-role="heading">Notifications</span>
+      <button class="n-close" data-sr data-role="button" aria-label="Close notifications" data-action="notif:toggle">×</button></div>
+    ${S.notifs.length ? S.notifs.map(n=>`<div class="n-card" data-sr data-role="link" aria-label="${n.t}. ${n.s}" data-action="notif:open:${n.feat}">${ico(FEAT[n.feat].icon)}<div><div class="nt">${n.t}</div><div class="ns">${n.s}</div></div></div>`).join('')
+      : '<div class="n-empty" data-sr data-role="text">No new notifications</div>'}
+  </div>`;
+}
+function dialogHTML(){
+  if(!S.dialog) return '';
+  const d = DIALOGS[S.dialog];
+  return `<div class="scrim"><div class="dialog" role="dialog">
+    <div class="d-title" data-sr data-role="heading" data-auto>${d.title}</div>
+    <div class="d-body" data-sr data-role="text" data-auto>${typeof d.body==='function'?d.body():d.body}</div>
+    <div class="d-bar">${d.buttons.map(([l,a])=>`<button data-sr data-role="button" data-action="${a}">${l}</button>`).join('')}</div>
+  </div></div>`;
+}
+
+function render(){
+  const list = stage.querySelector('.list');
+  const keep = list && stage.dataset.screen===S.screen ? list.scrollTop : 0;
+  stage.innerHTML = rail() + `<main class="content">${screens[S.screen]()}</main>` + climate() + notifPanel() + dialogHTML()
+    + `<div class="banner" id="banner"><span class="b-ico"></span><div><div class="nt"></div><div class="ns"></div></div></div><div class="toast" id="toast"></div>`;
+  stage.dataset.screen = S.screen;
+  stage.classList.toggle('hc', S.hc);
+  const nl = stage.querySelector('.list'); if(nl) nl.scrollTop = keep;
+  focused = null;
+  // Voice Select: number every selectable item in the active layer
+  stage.classList.toggle('vs', S.voice && S.showNums);
+  if(S.voice){
+    const root = S.dialog ? stage.querySelector('.dialog') : S.notifOpen ? stage.querySelector('.notif') : stage;
+    [...root.querySelectorAll('[data-action]')].filter(e=>root!==stage || !(e.closest('.notif') || e.closest('.climate')))
+      .forEach((e,i)=>e.dataset.vsn = i+1);
+  }
+  renderState();
+}
+
+/* =========================================================
+   SCREEN READER ENGINE
+   ========================================================= */
+const synth = window.speechSynthesis;
+let focused = null, queueId = 0, lastSpoke = 0;
+const captionEl = document.getElementById('caption'), captionText = document.getElementById('captionText');
+
+function caption(t){ captionText.textContent = t; }
+function speak(items){ // items: [{text, el}]
+  const id = ++queueId;
+  if(synth) synth.cancel();
+  if(!items.length) return;
+  if(!synth){ caption(items.map(i=>i.text).join(' ')); if(items[0].el) setFocus(items[0].el,false); return; }
+  // small delay works around Chrome dropping utterances right after cancel()
+  setTimeout(()=>{
+    if(id!==queueId) return;
+    items.forEach(({text, el})=>{
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = S.rate; u.lang = 'en-US';
+      u.onstart = ()=>{ if(id!==queueId) return; caption(text); if(el && el.isConnected) setFocus(el,false); };
+      u.onend = ()=>{ lastSpoke = Date.now(); };
+      synth.speak(u);
+    });
+  }, 60);
+  caption(items[0].text);
+}
+function stopSpeech(){ queueId++; if(synth) synth.cancel(); }
+
+function labelOf(el){
+  let t = (el.getAttribute('aria-label') || el.innerText || '').replace(/\s+/g,' ').trim();
+  const r = el.dataset.role;
+  if(r==='switch') t += `, switch, ${el.getAttribute('aria-checked')==='true'?'on':'off'}`;
+  else if(r==='button') t += ', button';
+  else if(r==='heading') t += ', heading';
+  else if(r==='link') t += ', link';
+  if(S.hints && el.dataset.action && r!=='heading') t += r==='switch' ? '. Double-tap to toggle.' : '. Double-tap to activate.';
+  return t;
+}
+function setFocus(el, announce=true){
+  if(focused && focused.isConnected) focused.classList.remove('sr-focus');
+  focused = el;
+  if(!el) return;
+  el.classList.add('sr-focus');
+  el.scrollIntoView({block:'nearest'});
+  if(announce) speak([{text:labelOf(el), el}]);
+}
+function scope(){
+  if(S.dialog) return stage.querySelector('.dialog');
+  if(S.notifOpen) return stage.querySelector('.notif');
+  return stage;
+}
+function focusables(){ return [...scope().querySelectorAll('[data-sr]')].filter(e=>e.offsetParent!==null); }
+function move(dir){
+  const all = focusables(); if(!all.length) return;
+  let i = all.indexOf(focused);
+  i = i<0 ? (dir>0?0:all.length-1) : (i+dir+all.length)%all.length;
+  setFocus(all[i]);
+}
+/* Read the whole screen: title first, then the content, then the rail. */
+function readAll(prefix){
+  const root = scope();
+  let els;
+  if(root===stage){
+    const content = [...stage.querySelectorAll('.content [data-sr]')].filter(e=>!e.closest('.row [data-sr]') || e.dataset.role!=='button' || !e.closest('.row').dataset.action);
+    els = content;
+  } else els = [...root.querySelectorAll('[data-sr]')];
+  els = els.filter(e=>!(e.closest('.mini-list')));
+  const items = els.map(el=>({text:labelOf(el).replace(/\. Double-tap to (toggle|activate)\./,''), el}));
+  if(prefix) items.unshift({text:prefix});
+  speak(items);
+}
+/* On a new screen: read heading + any auto-read text, focus the heading. */
+function announce(prefix){
+  if(!S.srOn) return;
+  const root = scope();
+  let els = [...root.querySelectorAll('[data-auto]')];
+  const h = root.querySelector('[data-role="heading"]');
+  if(h && !els.includes(h)) els.unshift(h);
+  if(!els.length && S.screen==='apps'){ readAll(prefix); return; }
+  const items = els.map(el=>({text: el.dataset.role==='heading' ? el.innerText : el.innerText, el}));
+  if(S.dialog){ const b = root.querySelector('button'); if(b) items.push({text:labelOf(b), el:b}); }
+  if(prefix) items.unshift({text:prefix});
+  speak(items);
+}
+
+/* =========================================================
+   ACTIONS
+   ========================================================= */
+let toastT, bannerT;
+function toast(msg){
+  const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(()=>t.classList.remove('show'), 1800);
+  if(S.srOn) speak([{text:msg}]);
+}
+function banner(t1,t2,icon='sr'){
+  const b = document.getElementById('banner'); b.querySelector('.nt').textContent=t1; b.querySelector('.ns').textContent=t2;
+  b.querySelector('.b-ico').innerHTML = ico(icon);
+  requestAnimationFrame(()=>b.classList.add('show'));
+  clearTimeout(bannerT); bannerT = setTimeout(()=>b.classList.remove('show'), 3200);
+}
+function go(screen, prefix){ S.screen = screen; S.notifOpen=false; S.dialog=null; render(); announce(prefix); }
+function openDialog(name){ S.dialog = name; render(); announce(); }
+function startTutorial(feat, mode, from, prefix){ S.tut = {feat, mode, page:1, from}; S.practiced=false; S.dialog=null; go('tutorial', prefix); }
+
+function act(a, el){
+  const [k, v, w] = a.split(':');
+  switch(k){
+    case 'go': return go(v);
+    case 'cl': return climateAct(v, w);
+    case 'app': S.app = v; S.shot = 0; return go('app');
+    case 'doc': S.doc = v; return go('about');
+    case 'shot': S.shot = (S.shot + Number(v) + 3) % 3; render(); if(S.srOn){ const el = stage.querySelector('.shot'); setFocus(el); } return;
+    case 'open': return go(STORE[S.app].menu);
+    case 'ctx': S.dialog = null; render(); return readAll();
+    case 'na': return toast('Not available in this prototype');
+    case 'toggle':
+      if(v==='srOn') return toggleSR();
+      if(v==='voice') return toggleVS();
+      S[v] = !S[v]; render();
+      if(S.srOn){ const n = stage.querySelector(`[data-action="toggle:${v}"]`); if(n) setFocus(n); }
+      return;
+    case 'rate': {
+      const i = Math.max(0, Math.min(RATES.length-1, rateIdx()+Number(v)));
+      S.rate = RATES[i][0]; render();
+      const b = stage.querySelector(`[data-action="${a}"]`); if(S.srOn){ setFocus(b,false); speak([{text:`Speech rate, ${RATES[i][1]}`, el:b}]); }
+      return;
+    }
+    case 'tutorial':                                                   // ★★ feature must be on
+      if(v==='sr' && !S.srOn) return openDialog('needSR');
+      if(v==='vs' && !S.voice) return openDialog('needVS');
+      return startTutorial(v, S.agreed[v]?'second':'first', v);
+    case 'assistant':
+      if(v==='set'){ S.assistant='brand'; S.dialog=null; return activateVS(); }
+      S.assistant = S.assistant==='brand' ? 'other' : 'brand';
+      if(S.assistant!=='brand' && S.voice){ S.voice=false; render(); return toast('Voice Select turned off. It needs Group Digital Assistant.'); }
+      render(); return announce();
+    case 'tut': return tutAction(v);
+    case 'practice':
+      S.practiced = true; render();
+      if(S.srOn){ const b = stage.querySelector('[data-action="practice"]'); setFocus(b,false); speak([{text:'Well done. You selected the button.', el:b}]); }
+      return;
+    case 'dlg':
+      if(v==='exit'){ S.dialog=null; return go(S.tut.from); }
+      S.dialog=null; render(); return announce();
+    case 'notif': {
+      if(v==='toggle'){ S.notifOpen=!S.notifOpen; render(); return announce(); }
+      if(v==='open'){ S.notifOpen=false; return go(FEAT[w].menu); }
+      const f = S.tut.feat, F = FEAT[f], yes = v==='yes';
+      S.notifAsked[f] = yes; S.dialog=null;
+      if(yes) S.notifs = [{...F.notif, feat:f}, ...S.notifs.filter(n=>n.feat!==f)];
+      S.tut.page = 2; go('tutorial', yes ? 'Notifications allowed.' : undefined);
+      if(yes) banner(F.notif.t, F.notif.s, F.icon);
+      return;
+    }
+  }
+}
+function tutAction(v){
+  const t = S.tut, menu = FEAT[t.feat].menu;
+  if(v==='close') return t.mode==='first' ? openDialog('exit') : go(menu);   // pop-up only for first-time tutorial
+  if(v==='agree'){ S.agreed[t.feat] = true; return S.notifAsked[t.feat]===null ? openDialog('notif') : (t.page=2, go('tutorial')); }
+  if(v==='next'){ t.page++; return go('tutorial'); }
+  if(v==='prev'){ t.page--; return go('tutorial'); }
+  if(v==='done'){ t.mode='second'; return go(menu,'Tutorial complete.'); }
+}
+function toggleVS(){
+  if(S.voice){ S.voice=false; render(); vsFeedback('Voice Select is off.'); return toast('Voice Select off'); }
+  if(S.assistant!=='brand') return openDialog('assistant');                  // ★★★ brand assistant must be default
+  activateVS();
+}
+function activateVS(){
+  S.voice = true; vsFeedback('Listening. Try “Select 3” or “Go back”.');
+  if(!S.agreed.vs) return startTutorial('vs','first', S.screen==='vs'?'vs':'a11y', S.srOn?'Voice Select on.':undefined); // ★ first time → tutorial
+  render(); toast('Voice Select on');
+}
+
+/* =========================================================
+   VOICE SELECT COMMANDS
+   ========================================================= */
+const NUMW = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,to:2,too:2,for:4};
+function vsFeedback(m){ ['vsFeedback','micStatus'].forEach(id=>{ const f=document.getElementById(id); if(f) f.textContent=m; }); }
+
+/* Spoken-label matching: say any visible label and it is clicked */
+const norm = x => (x||'').toLowerCase().replace(/[’‘]/g,"'").replace(/[^a-z0-9'/ ]+/g,' ').replace(/\s+/g,' ').trim();
+const squash = x => x.replace(/[^a-z0-9]/g,'');
+function voiceTargets(){
+  const root = S.dialog ? stage.querySelector('.dialog') : S.notifOpen ? stage.querySelector('.notif') : stage;
+  return [...root.querySelectorAll('[data-action]')].filter(e=>root!==stage || !e.closest('.notif'));
+}
+function namesOf(el){
+  const n = new Set();
+  const t = el.querySelector('.t'); if(t) n.add(norm(t.innerText));
+  const lbl = el.getAttribute('aria-label'); if(lbl){ n.add(norm(lbl.split(',')[0])); n.add(norm(lbl.split('.')[0])); }
+  const txt = (el.innerText||'').split('\n')[0]; if(txt) n.add(norm(txt));
+  n.delete(''); return [...n];
+}
+function findByLabel(t){
+  const pool = voiceTargets(), st = squash(t);
+  if(!st) return null;
+  for(const e of pool) if(namesOf(e).some(n=>n===t || squash(n)===st)) return e;   // exact ("A C" = "A/C")
+  let best=null, score=0;                                                             // close enough: "settings" → "Screen Reader settings"
+  for(const e of pool) for(const n of namesOf(e)){
+    const sn = squash(n); if(sn.length<3) continue;
+    let sc = 0;
+    if(sn.startsWith(st) && st.length>=4) sc = st.length/sn.length;
+    else if(st.includes(sn) && sn.length>=4) sc = .9*sn.length/st.length;
+    else if(sn.includes(st) && st.length>=5) sc = .8*st.length/sn.length;
+    if(sc>score){ score=sc; best=e; }
+  }
+  return score>=.45 ? best : null;
+}
+function labelName(el){ return namesOf(el)[0] || 'item'; }   // .t text, else the aria-label before its state
+
+function voiceCmd(raw){
+  let t = norm(raw).replace(/\s*\/\s*/g,'/');
+  if(!t) return;
+  const heard = `Heard “${raw.trim()}”`;
+  const run = el => { vsFeedback(`${heard} → ${labelName(el)}`); el.classList.add('vs-hit'); setTimeout(()=>act(el.dataset.action, el), 220); };
+  // "Activate …" goes through the voice assistant, so it works even while Voice Select is off
+  if(/^(activate|turn on|start) screen reader$/.test(t)){ vsFeedback(heard); return S.srOn ? toast('Screen Reader is already on') : toggleSR(); }
+  if(/^(deactivate|turn off|stop) screen reader$/.test(t)){ vsFeedback(heard); return S.srOn ? toggleSR() : toast('Screen Reader is already off'); }
+  if(/^(activate|turn on|start) voice select$/.test(t)){ vsFeedback(heard); return S.voice ? toast('Voice Select is already on') : toggleVS(); }
+  if(/^(deactivate|turn off|stop) voice select$/.test(t)){ vsFeedback(heard); return S.voice ? toggleVS() : toast('Voice Select is already off'); }
+  // Numbers: a Voice Select feature
+  const tn = t.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|to|too|for)$/, m=>NUMW[m]);
+  const m = tn.match(/^(?:select|choose|tap|pick|number)?\s*(\d+)$/);
+  if(m){
+    if(!S.voice) return vsFeedback(`${heard}. Numbers appear when Voice Select is on: say “Activate Voice Select”.`);
+    const el = stage.querySelector(`[data-vsn="${m[1]}"]`);
+    return el ? run(el) : vsFeedback(`${heard}. There is no item ${m[1]} on this screen.`);
+  }
+  if(/^(show|hide) numbers$/.test(t)){
+    if(!S.voice) return vsFeedback(`${heard}. Numbers appear when Voice Select is on.`);
+    vsFeedback(heard); S.showNums = t.startsWith('show'); return render();
+  }
+  if(/^(go )?back$/.test(t)){ vsFeedback(heard); if(S.dialog) return act('dlg:close'); if(S.notifOpen) return act('notif:toggle');
+    const b = stage.querySelector('.content .back'); return b ? run(b) : vsFeedback(`${heard}. You are already on the start screen.`); }
+  if(/^(go )?home$/.test(t)){ vsFeedback(heard); if(S.tut && S.screen==='tutorial' && S.tut.mode==='first') return openDialog('exit'); return go('apps'); }
+  if(/^scroll (down|up)$/.test(t)){ vsFeedback(heard); const l = stage.querySelector('.mini-list') || stage.querySelector('.list') || stage.querySelector('.grid') || stage.querySelector('.about-body');
+    if(l) l.scrollBy({top: t.endsWith('down')?260:-260, behavior:'smooth'}); return; }
+  if(/^(i agree|agree|accept|confirm)$/.test(t)){ const a = voiceTargets().find(e=>e.dataset.action==='tut:agree'); if(a) return run(a); }
+  // Labels: "Accessibility", "Screen Reader", "Next", "AUTO" … with optional "click / tap / open / turn on" in front
+  let el = findByLabel(t);
+  const pm = t.match(/^(?:please )?(click|tap|select|press|open|choose|pick|go to|turn on|turn off|switch on|switch off|toggle)\s+(.+)$/);
+  if(!el && pm) el = findByLabel(pm[2]);
+  if(el){
+    const want = pm && /on$/.test(pm[1]) ? 'true' : pm && /off$/.test(pm[1]) ? 'false' : null;
+    if(want && el.dataset.role==='switch' && el.getAttribute('aria-checked')===want) return vsFeedback(`${heard}. ${labelName(el)} is already ${want==='true'?'on':'off'}.`);
+    return run(el);
+  }
+  if(/^(close|exit|cancel)$/.test(t)) return voiceCmd('back');               // no button with that name: use the back arrow
+  vsFeedback(`${heard}. No item with that label on this screen.`);
+}
+function toggleSR(){
+  if(S.srOn){
+    stopSpeech();
+    if(synth){ const u = new SpeechSynthesisUtterance('Screen Reader off'); u.rate=S.rate; synth.speak(u); }
+    S.srOn = false; render(); caption('Off.');
+    captionEl.classList.remove('on');
+    return;
+  }
+  S.srOn = true; captionEl.classList.add('on');
+  if(!S.agreed.sr) return startTutorial('sr','first', S.screen==='sr'?'sr':'a11y', 'Screen Reader on.');   // ★ first activation jumps to tutorial
+  render();
+  readAll('Screen Reader on.');                                                                    // read the screen aloud
+}
+
+/* =========================================================
+   INPUT
+   ========================================================= */
+stage.addEventListener('click', e=>{
+  const el = e.target.closest('[data-sr],[data-action]');
+  if(!el){ return; }
+  if(S.srOn && el.hasAttribute('data-sr') && focused!==el){ e.preventDefault(); setFocus(el); return; }  // first tap: focus + read
+  if(el.dataset.action){ act(el.dataset.action, el); }
+  else if(S.srOn){ setFocus(el); }
+}, true);
+
+document.addEventListener('keydown', e=>{
+  if(document.getElementById('tab-proto').hidden || !S.srOn || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if(e.key==='ArrowRight' || (e.key==='Tab' && !e.shiftKey)){ e.preventDefault(); move(1); }
+  else if(e.key==='ArrowLeft' || (e.key==='Tab' && e.shiftKey)){ e.preventDefault(); move(-1); }
+  else if(e.key==='Enter' || e.key===' '){ e.preventDefault(); if(focused){ const a = focused.dataset.action; if(a) act(a, focused); else setFocus(focused); } }
+  else if(e.key==='r' || e.key==='R'){ readAll(); }
+  else if(e.key==='m' || e.key==='M'){ openDialog('ctx'); }
+});
+
+/* Scale the 1600×588 canvas to fit */
+function fit(){ stage.style.transform = `scale(${wrap.clientWidth/1600})`; }
+new ResizeObserver(fit).observe(wrap);
+
+/* Side panel state */
+/* Turn-off buttons in the indicator bars under the screen: shown only while that feature is on */
+function updateIndicators(){
+  document.getElementById('srOffBtn').hidden = !S.srOn;
+  document.getElementById('vsOffBtn').hidden = !S.voice;
+  document.getElementById('micOffBtn').hidden = !(typeof listening !== 'undefined' && listening);
+}
+document.getElementById('srOffBtn').onclick = ()=>{ if(S.srOn) toggleSR(); updateIndicators(); };
+document.getElementById('vsOffBtn').onclick = ()=>{ if(S.voice) toggleVS(); updateIndicators(); };
+document.getElementById('micOffBtn').onclick = ()=>setMic(false);
+function renderState(){
+  updateIndicators();
+  const n = v => v===null?'Not asked':v?'Allowed':'Not allowed';
+  const rows = [
+    ['Screen Reader', S.srOn?'On':'Off'],
+    ['SR disclaimer', S.agreed.sr?'Accepted':'Not accepted'],
+    ['SR notifications', n(S.notifAsked.sr)],
+    ['Voice Select', S.voice?'On':'Off'],
+    ['VS disclaimer', S.agreed.vs?'Accepted':'Not accepted'],
+    ['VS notifications', n(S.notifAsked.vs)],
+    ['Default assistant', S.assistant==='brand'?'Group Digital Assistant':'Third-party'],
+  ];
+  document.getElementById('stateList').innerHTML = rows.map(([a,b])=>`<li><span>${a}</span><b>${b}</b></li>`).join('');
+}
+document.getElementById('resetBtn').onclick = ()=>{ stopSpeech(); S = fresh(); captionEl.classList.remove('on'); caption('Off. Open Accessibility from the app grid to turn it on.'); vsFeedback('Prototype reset. Say or type any label you see, such as “Accessibility”.'); render(); };
+
+/* Voice Select input: typed, chips, or speech recognition where the browser supports it */
+const vsInput = document.getElementById('vsInput');
+vsInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ voiceCmd(vsInput.value); vsInput.value=''; } });
+document.getElementById('vsChips').addEventListener('click', e=>{ if(e.target.tagName==='BUTTON') voiceCmd(e.target.textContent); });
+/* Microphone: continuous listening; final phrases go to voiceCmd */
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+function updateMicUI(){
+  updateIndicators();
+  const t = document.getElementById('micToggle');
+  t.setAttribute('aria-pressed', listening); t.classList.toggle('on', listening);
+  t.querySelector('.mlabel').textContent = listening ? 'Microphone on' : 'Turn on microphone';
+  document.getElementById('vsMic').classList.toggle('on', listening);
+}
+function setMic(on){
+  if(on && !Rec) return vsFeedback('This browser has no speech input. Use Chrome, Edge or Safari, or type a command in the side panel.');
+  listening = on; updateMicUI();
+  if(on){ startRec(); vsFeedback('Listening. Say any label you see, for example “Accessibility”.'); }
+  else { if(rec){ rec.onend = null; try{ rec.abort(); }catch(_){} rec = null; } vsFeedback('Microphone off.'); }
+}
+function startRec(){
+  rec = new Rec(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e=>{
+    for(let i=e.resultIndex; i<e.results.length; i++){
+      const r = e.results[i], txt = r[0].transcript.trim();
+      if(!txt) continue;
+      if(!r.isFinal){ vsFeedback(`Hearing “${txt}”…`); continue; }
+      // ignore the prototype's own speech (Screen Reader) so it can't click things by itself
+      if((synth && synth.speaking) || Date.now() - lastSpoke < 800){ vsFeedback('Ignored: the prototype was speaking.'); continue; }
+      voiceCmd(txt);
+    }
+  };
+  rec.onerror = e=>{
+    if(e.error==='not-allowed' || e.error==='service-not-allowed'){ listening=false; updateMicUI(); vsFeedback('Microphone access is blocked. Allow it in the browser’s address bar, then turn the microphone on again.'); }
+    else if(e.error==='audio-capture'){ listening=false; updateMicUI(); vsFeedback('No microphone was found.'); }
+  };
+  rec.onend = ()=>{ if(listening){ try{ rec.start(); }catch(_){ setTimeout(()=>{ if(listening) startRec(); }, 300); } } };   // browsers stop after silence: keep going
+  try{ rec.start(); }catch(_){}
+}
+document.getElementById('vsMic').onclick = ()=>setMic(!listening);
+document.getElementById('micToggle').onclick = ()=>setMic(!listening);
+if(!Rec) document.getElementById('micToggle').title = 'Speech input is not available in this browser';
+
+/* Brand switch: swaps layout, tokens and copy; the flow state is kept */
+initBrandSwitch(()=>{ stopSpeech(); render(); if(S.srOn) announce(); });
+
+render();
+</script>
+<script>
+(function(){
+  if(window.parent === window) return;
+  var f = null; try{ f = window.frameElement; }catch(e){}
+  function size(){
+    var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if(f) f.style.height = h + 'px';
+    else window.parent.postMessage({ iaEmbedHeight: h, page: location.pathname }, '*');
+  }
+  new ResizeObserver(size).observe(document.documentElement);
+  window.addEventListener('load', size); size();
+})();
+</script>
+</body>
+</html>
